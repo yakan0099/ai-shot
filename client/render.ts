@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { EYE_HEIGHT, WEAPON_RANGE } from '../shared/constants';
+import { AIM_PAD, EYE_HEIGHT, WEAPON_RANGE } from '../shared/constants';
 import { MAP_BOXES } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
@@ -248,9 +248,9 @@ export class Renderer {
   }
 
   // pooled effects: no allocations per shot (avoids GC hitches)
-  private tracerGeo = (() => { const g = new THREE.CylinderGeometry(0.012, 0.012, 1, 4, 1, true); g.rotateX(Math.PI / 2); return g; })();
+  private tracerGeo = (() => { const g = new THREE.CylinderGeometry(0.012, 0.012, 1, 8, 1, true); g.rotateX(Math.PI / 2); return g; })();
   private tracerPool: Tracer[] = [];
-  private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe08a) {
+  private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe08a, radius = 0.012, alpha = 0.85) {
     const len = from.distanceTo(to); if (len < 0.5) return;
     let tr = this.tracerPool.find(t => t.life <= 0);
     if (!tr) {
@@ -258,7 +258,7 @@ export class Renderer {
       else { const m = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.frustumCulled = false; this.scene.add(m); tr = { line: m, life: 0, max: 90 }; this.tracerPool.push(tr); }
     }
     const m = tr.line; (m.material as THREE.MeshBasicMaterial).color.setHex(color);
-    m.position.copy(from).lerp(to, 0.5); m.lookAt(to); m.scale.set(1, 1, len); m.visible = true;
+    m.position.copy(from).lerp(to, 0.5); m.lookAt(to); const k = radius / 0.012; m.scale.set(k, k, len); m.visible = true; m.userData.alpha = alpha;
     tr.life = tr.max = 90;
   }
 
@@ -387,7 +387,8 @@ export class Renderer {
     const o = [eye.x, eye.y, eye.z], d = aimDir(yaw, pitch);
     const { p, n } = this.impact(o, d);
     const muzzle = new THREE.Vector3(0.16, -0.12, -0.9).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
-    this.tracer(muzzle, p);
+    // white beam exactly as wide as the hit zone (AIM_PAD on each side), so what you see is what hits
+    this.tracer(muzzle, p, 0xffffff, AIM_PAD, 0.38);
     this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xb8ad98, 0.3);
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
@@ -435,7 +436,7 @@ export class Renderer {
     for (const t of this.tracerPool) {
       if (t.life <= 0) continue;
       t.life -= frameMs;
-      (t.line.material as THREE.MeshBasicMaterial).opacity = Math.max(0, t.life / t.max) * 0.85;
+      (t.line.material as THREE.MeshBasicMaterial).opacity = Math.max(0, t.life / t.max) * (t.line.userData.alpha ?? 0.85);
       if (t.life <= 0) t.line.visible = false;
     }
     for (const pf of this.puffs) {

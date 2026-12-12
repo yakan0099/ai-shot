@@ -1,4 +1,6 @@
-import { BODY_DMG, BTN, EYE_HEIGHT, HEAD_DMG, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS } from '../shared/constants';
+import { AIM_PAD, BODY_DMG, BTN, EYE_HEIGHT, HEAD_DMG, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { aimDir, raycastMap, rayPlayer } from '../shared/physics';
+let hzKey = -1;
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { EV_HIT, EV_KILL } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
@@ -255,6 +257,21 @@ async function start(mode: 'local' | 'online') {
       updateHurt(dt);
       r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
 
+    }
+    // hit-zone ring: exactly the on-screen size of the widened hit area (AIM_PAD) at the distance the crosshair points to
+    {
+      const hz = $('hz');
+      if (killcam || !alive0()) hz.style.display = 'none';
+      else {
+        const p = net.pred, o = [p.x, p.y + EYE_HEIGHT, p.z], d = aimDir(input.yaw, input.pitch);
+        let t = raycastMap(o, d, WEAPON_RANGE);
+        for (const q of net.remotes()) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD); if (h && h.t < t) t = h.t; }
+        const rad = AIM_PAD / (Math.max(0.5, t) * Math.tan(r.camera.fov * Math.PI / 360)) * (innerHeight / 2);
+        const size = Math.max(4, rad * 2);
+        const key = Math.round(size * 2);
+        if (key !== hzKey) { hzKey = key; hz.style.width = hz.style.height = size + 'px'; hz.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px'; $('cross').style.setProperty('--g', Math.max(6, size / 2 + 4) + 'px'); }
+        hz.style.display = '';
+      }
     }
     // reload indicator around the crosshair (every frame so the ring moves smoothly)
     {
