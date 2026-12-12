@@ -163,9 +163,9 @@ async function start(mode: 'local' | 'online') {
       const n = nums[i]; n.t += dt;
       const pos = r.playerPos(n.id);
       if (!pos || n.t > 700) { n.el.remove(); nums.splice(i, 1); continue; }
-      const sp = r.project(pos.x, pos.y + 2.0, pos.z);
+      const sp = r.project(pos.x, pos.y + 1.85, pos.z); // top of the head; the number sits fully above it
       n.el.style.display = sp.behind ? 'none' : 'block';
-      n.el.style.transform = `translate(${sp.x + n.dx - 20}px, ${sp.y - n.t * 0.06}px) scale(${n.t < 80 ? 1.5 - n.t / 160 : 1})`;
+      n.el.style.transform = `translate(${sp.x + n.dx}px, ${sp.y - 16 - n.t * 0.06}px) translate(-50%, -100%) scale(${n.t < 80 ? 1.5 - n.t / 160 : 1})`;
       n.el.style.opacity = String(n.t < 450 ? 1 : 1 - (n.t - 450) / 250);
     }
     const hp = net.self?.health ?? 100;
