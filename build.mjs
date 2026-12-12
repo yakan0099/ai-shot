@@ -1,0 +1,21 @@
+import * as esbuild from 'esbuild';
+import fs from 'node:fs';
+const what = process.argv[2] ?? 'all';
+fs.mkdirSync('dist/public', { recursive: true });
+if (what === 'test' || what === 'all') {
+  await esbuild.build({ entryPoints: ['test/sim.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/sim.mjs', logLevel: 'warning' });
+  await esbuild.build({ entryPoints: ['test/ws-test.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/ws-test.mjs', logLevel: 'warning' });
+}
+if (what === 'client' || what === 'all') {
+  const r = await esbuild.build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: ['es2020', 'safari15'], write: false, logLevel: 'warning' });
+  const js = r.outputFiles[0].text;
+  const html = fs.readFileSync('client/index.html', 'utf8');
+  fs.writeFileSync('dist/public/app.js', js);
+  fs.writeFileSync('dist/public/index.html', html.replace('<!--APP-->', '<!--ONLINE--><script src="app.js"></script>'));
+  // single-file build (offline practice; works without a server)
+  fs.writeFileSync('dist/standalone.html', html.replace('<!--APP-->', () => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`));
+  console.log('client', (js.length / 1024).toFixed(0), 'KB');
+}
+if (what === 'server' || what === 'all') {
+  await esbuild.build({ entryPoints: ['server/main.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/server.mjs', packages: 'external', logLevel: 'warning' });
+}

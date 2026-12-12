@@ -1,0 +1,28 @@
+export const TICK_RATE = 60;
+export const DT = 1 / TICK_RATE;
+export const TICK_MS = 1000 / TICK_RATE;
+export const SNAPSHOT_EVERY = 1; // ticks between snapshots (60Hz)
+export const MAX_PLAYERS = 16;
+
+export const PLAYER_HALF_W = 0.3;
+export const PLAYER_HEIGHT = 1.8;
+export const EYE_HEIGHT = 1.6;
+export const BODY_TOP = 1.45;
+export const HEAD_HALF = 0.18;
+
+export const MOVE_SPEED = 7;
+export const GROUND_ACCEL = 14;
+export const AIR_ACCEL = 2.5;
+export const FRICTION = 9;
+export const GRAVITY = 22;
+export const JUMP_SPEED = 7.2;
+
+export const FIRE_INTERVAL_TICKS = 6; // 600 RPM
+export const BODY_DMG = 25;
+export const HEAD_DMG = 80;
+export const MAX_HEALTH = 100;
+export const RESPAWN_TICKS = 120;
+export const MAX_REWIND_TICKS = 30; // 500ms
+export const WEAPON_RANGE = 200;
+
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32 } as const;

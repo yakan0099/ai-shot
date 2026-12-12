@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AI SHOT</title>
+<meta name="claude:search" content="AI SHOT is a browser first-person shooter practice arena. Players move, jump and shoot against bots in a blocky 3D arena with keyboard and mouse or touch controls. A network setting simulates ping, jitter and packet loss to feel how the netcode handles lag. Also called an FPS deathmatch or arena shooter prototype.">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#fff;touch-action:none;overscroll-behavior:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 30%,#2b3a55,#0d1118);z-index:20;padding:16px}
+.card{width:min(420px,100%);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:22px}
+h1{margin:0 0 4px;font-size:34px;letter-spacing:2px}h1 span{color:#ff5a4f}
+.sub{opacity:.7;font-size:13px;margin-bottom:16px}
+label{display:block;font-size:13px;opacity:.8;margin:12px 0 4px}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #445;background:#1a2030;color:#fff;font-size:15px;user-select:text;-webkit-user-select:text}
+button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;font-size:17px;font-weight:700;background:#ff5a4f;color:#fff;cursor:pointer}
+#online{display:none;background:#3d7eff}
+.help{font-size:12px;opacity:.65;margin-top:14px;line-height:1.6}
+#hud{display:none}
+#cross{position:fixed;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);pointer-events:none;z-index:5}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross:before{left:8px;top:0;width:2px;height:18px}#cross:after{top:8px;left:0;height:2px;width:18px}
+#hitmark{position:fixed;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%) rotate(45deg);opacity:0;pointer-events:none;z-index:6}
+#hitmark:before,#hitmark:after{content:"";position:absolute;background:#fff}
+#hitmark:before{left:14px;top:0;width:2px;height:30px}#hitmark:after{top:14px;left:0;height:2px;width:30px}
+#hitmark.show{opacity:1}#hitmark.head:before,#hitmark.head:after{background:#ff3b30}
+#dmg{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 40px #f00;opacity:0;transition:opacity .15s;z-index:4}
+#stats{position:fixed;left:8px;top:6px;font:12px ui-monospace,monospace;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px;z-index:7}
+#hpbox{position:fixed;left:16px;bottom:16px;width:200px;z-index:7}
+#hp{font-size:28px;font-weight:800}#hpbarw{height:8px;background:rgba(255,255,255,.2);border-radius:4px;overflow:hidden}#hpbar{height:100%;background:#4cd964;width:100%}
+#kd{position:fixed;right:16px;bottom:16px;font-size:16px;font-weight:700;z-index:7}
+#feed{position:fixed;right:10px;top:8px;font-size:14px;text-align:right;z-index:7}
+#feed div{background:rgba(0,0,0,.5);padding:3px 8px;border-radius:5px;margin-bottom:3px}#feed .mine{background:rgba(255,90,79,.6)}
+#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(80,0,0,.35);font-size:24px;z-index:8;pointer-events:none}
+#board{position:fixed;left:50%;top:15%;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:14px 20px;border-radius:12px;display:none;z-index:9}
+#board td,#board th{padding:4px 14px;text-align:left}#board .mine{color:#ff8a80}
+#status{color:#ffb4ac;font-size:13px;margin-top:10px}
+#touch,#fire,#jump,#boardbtn,#joy{display:none}
+body.touch #touch{display:block;position:fixed;inset:0;z-index:3}
+body.touch #fire,body.touch #jump{display:flex;align-items:center;justify-content:center;position:fixed;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.45);font-weight:800;z-index:10;touch-action:none}
+body.touch #fire{right:calc(28px + env(safe-area-inset-right));bottom:calc(90px + env(safe-area-inset-bottom));width:96px;height:96px;font-size:15px}
+body.touch #jump{right:calc(140px + env(safe-area-inset-right));bottom:calc(40px + env(safe-area-inset-bottom));width:66px;height:66px;font-size:13px}
+#fire.on,#jump.on{background:rgba(255,90,79,.55)}
+body.touch #boardbtn{display:block;position:fixed;right:10px;top:150px;width:auto;padding:6px 10px;font-size:12px;margin:0;background:rgba(0,0,0,.4);z-index:10}
+#joy{position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);z-index:9;pointer-events:none}
+#knob{position:absolute;left:50%;top:50%;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.5);transform:translate(-50%,-50%)}
+body.touch #kd{bottom:auto;top:auto;left:16px;right:auto;bottom:64px;font-size:13px}
+body.touch #feed{font-size:12px}body.touch #boardbtn{top:auto;bottom:calc(200px + env(safe-area-inset-bottom));right:40px}
+body.touch #hpbox{width:150px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="menu"><div class="card">
+  <h1>AI <span>SHOT</span></h1>
+  <div class="sub">온라인 FPS · v0.1 첫 플레이 버전</div>
+  <label>닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
+  <label>연습 모드 네트워크 환경 (지연 체감 테스트)</label>
+  <select id="ping">
+    <option value="0">0ms (지연 없음)</option>
+    <option value="40">핑 40ms ±5 (좋은 유선)</option>
+    <option value="80" selected>핑 80ms ±10 (보통)</option>
+    <option value="120">핑 120ms ±25, 손실 1% (모바일 데이터)</option>
+    <option value="200">핑 200ms ±40, 손실 2% (나쁜 환경)</option>
+  </select>
+  <label>마우스 감도</label><input id="sens" type="range" min="0.5" max="6" step="0.1">
+  <button id="play">연습 시작 (봇 5명)</button>
+  <button id="online">온라인 접속</button>
+  <div id="status"></div>
+  <div class="help"><b>PC</b>: 화면 클릭 후 마우스로 조준 · WASD 이동 · 스페이스 점프 · 좌클릭 사격 · Tab 점수판 (마우스 잠금이 안 되면 드래그 또는 방향키로 조준)<br><b>모바일</b>: 왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 사격 버튼(누른 채 드래그하면 조준도 됨)</div>
+</div></div>
+<div id="hud">
+  <div id="cross"></div><div id="hitmark"></div><div id="dmg"></div>
+  <div id="stats"></div><div id="feed"></div>
+  <div id="hpbox"><div id="hp">100</div><div id="hpbarw"><div id="hpbar"></div></div></div>
+  <div id="kd"></div>
+  <div id="dead"><div>사망</div><div style="font-size:16px;margin-top:6px">리스폰까지 <span id="respawn"></span>초</div></div>
+  <div id="board"></div>
+  <div id="touch"></div><div id="joy"><div id="knob"></div></div>
+  <div id="fire">사격</div><div id="jump">점프</div><button id="boardbtn">점수</button>
+</div>
+<!--APP-->
+</body>
+</html>

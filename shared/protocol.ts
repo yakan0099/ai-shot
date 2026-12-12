@@ -1,0 +1,132 @@
+import { Input } from './physics';
+
+export const C_INPUT = 1, C_PING = 2, C_HELLO = 3;
+export const S_WELCOME = 10, S_SNAP = 11, S_PONG = 12, S_ROSTER = 13;
+export const EV_HIT = 1, EV_KILL = 2;
+
+export class Writer {
+  buf = new ArrayBuffer(256); dv = new DataView(this.buf); o = 0;
+  private ensure(n: number) {
+    if (this.o + n <= this.buf.byteLength) return;
+    const nb = new ArrayBuffer(Math.max(this.buf.byteLength * 2, this.o + n));
+    new Uint8Array(nb).set(new Uint8Array(this.buf)); this.buf = nb; this.dv = new DataView(nb);
+  }
+  u8(v: number) { this.ensure(1); this.dv.setUint8(this.o, v); this.o += 1; return this; }
+  u16(v: number) { this.ensure(2); this.dv.setUint16(this.o, v); this.o += 2; return this; }
+  i16(v: number) { this.ensure(2); this.dv.setInt16(this.o, v); this.o += 2; return this; }
+  u32(v: number) { this.ensure(4); this.dv.setUint32(this.o, v >>> 0); this.o += 4; return this; }
+  f32(v: number) { this.ensure(4); this.dv.setFloat32(this.o, v); this.o += 4; return this; }
+  f64(v: number) { this.ensure(8); this.dv.setFloat64(this.o, v); this.o += 8; return this; }
+  str(s: string) { const b = new TextEncoder().encode(s.slice(0, 24)); this.u8(b.length); this.ensure(b.length); new Uint8Array(this.buf, this.o, b.length).set(b); this.o += b.length; return this; }
+  finish(): ArrayBuffer { return this.buf.slice(0, this.o); }
+}
+export class Reader {
+  dv: DataView; o = 0;
+  constructor(data: ArrayBuffer | Uint8Array) {
+    const u = data instanceof Uint8Array ? data : new Uint8Array(data);
+    this.dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  }
+  get left() { return this.dv.byteLength - this.o; }
+  u8() { const v = this.dv.getUint8(this.o); this.o += 1; return v; }
+  u16() { const v = this.dv.getUint16(this.o); this.o += 2; return v; }
+  i16() { const v = this.dv.getInt16(this.o); this.o += 2; return v; }
+  u32() { const v = this.dv.getUint32(this.o); this.o += 4; return v; }
+  f32() { const v = this.dv.getFloat32(this.o); this.o += 4; return v; }
+  f64() { const v = this.dv.getFloat64(this.o); this.o += 8; return v; }
+  str() { const n = this.u8(); const b = new Uint8Array(this.dv.buffer, this.dv.byteOffset + this.o, n); this.o += n; return new TextDecoder().decode(b); }
+}
+
+// Inputs are sent as f32 for angles; quantize on both sides so prediction matches the server exactly.
+export const fround = Math.fround;
+export function quantizeInput(i: Input): Input {
+  return { seq: i.seq >>> 0, buttons: i.buttons & 0xff, yaw: fround(i.yaw), pitch: fround(i.pitch), viewTick: fround(i.viewTick) };
+}
+
+export function encodeInputs(inputs: Input[]): ArrayBuffer {
+  const w = new Writer(); w.u8(C_INPUT).u8(inputs.length);
+  for (const i of inputs) w.u32(i.seq).u8(i.buttons).f32(i.yaw).f32(i.pitch).f32(i.viewTick);
+  return w.finish();
+}
+export function encodePing(t: number) { return new Writer().u8(C_PING).f64(t).finish(); }
+export function encodeHello(name: string) { return new Writer().u8(C_HELLO).str(name).finish(); }
+
+export type C2S =
+  | { t: typeof C_INPUT; inputs: Input[] }
+  | { t: typeof C_PING; time: number }
+  | { t: typeof C_HELLO; name: string };
+
+export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
+  try {
+    const r = new Reader(data); const t = r.u8();
+    if (t === C_INPUT) {
+      const n = Math.min(r.u8(), 16); const inputs: Input[] = [];
+      for (let k = 0; k < n; k++) inputs.push({ seq: r.u32(), buttons: r.u8(), yaw: r.f32(), pitch: r.f32(), viewTick: r.f32() });
+      return { t, inputs };
+    }
+    if (t === C_PING) return { t, time: r.f64() };
+    if (t === C_HELLO) return { t, name: r.str() };
+  } catch { /* malformed */ }
+  return null;
+}
+
+export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; health: number; alive: boolean; respawn: number; }
+export interface PlayerSnap { id: number; x: number; y: number; z: number; yaw: number; pitch: number; health: number; alive: boolean; fired: boolean; kills: number; deaths: number; }
+export interface GameEvent { type: number; a: number; b: number; c: number; }
+export interface Snapshot { tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
+export interface RosterEntry { id: number; bot: boolean; name: string; }
+
+export function encodeSnapshot(s: Snapshot): ArrayBuffer {
+  const w = new Writer();
+  w.u8(S_SNAP).u32(s.tick).u32(s.ack);
+  const m = s.self;
+  // self state as f64 for position/velocity so reconciliation is exact
+  w.f64(m.x).f64(m.y).f64(m.z).f64(m.vx).f64(m.vy).f64(m.vz);
+  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0)).u8(m.fireCd).u8(m.health).u16(m.respawn);
+  w.u8(s.players.length);
+  for (const p of s.players) {
+    w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.health)
+      .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0)).u16(p.kills).u16(p.deaths);
+  }
+  w.u8(s.events.length);
+  for (const e of s.events) w.u8(e.type).u8(e.a).u8(e.b).u8(e.c);
+  return w.finish();
+}
+export function encodeWelcome(id: number, tick: number) { return new Writer().u8(S_WELCOME).u8(id).u32(tick).finish(); }
+export function encodePong(time: number, tick: number) { return new Writer().u8(S_PONG).f64(time).u32(tick).finish(); }
+export function encodeRoster(list: RosterEntry[]) {
+  const w = new Writer(); w.u8(S_ROSTER).u8(list.length);
+  for (const e of list) w.u8(e.id).u8(e.bot ? 1 : 0).str(e.name);
+  return w.finish();
+}
+
+export type S2C =
+  | { t: typeof S_WELCOME; id: number; tick: number }
+  | { t: typeof S_SNAP; snap: Snapshot }
+  | { t: typeof S_PONG; time: number; tick: number }
+  | { t: typeof S_ROSTER; list: RosterEntry[] };
+
+export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
+  const r = new Reader(data); const t = r.u8();
+  if (t === S_WELCOME) return { t, id: r.u8(), tick: r.u32() };
+  if (t === S_PONG) return { t, time: r.f64(), tick: r.u32() };
+  if (t === S_ROSTER) {
+    const n = r.u8(); const list: RosterEntry[] = [];
+    for (let k = 0; k < n; k++) list.push({ id: r.u8(), bot: r.u8() === 1, name: r.str() });
+    return { t, list };
+  }
+  if (t === S_SNAP) {
+    const tick = r.u32(), ack = r.u32();
+    const x = r.f64(), y = r.f64(), z = r.f64(), vx = r.f64(), vy = r.f64(), vz = r.f64();
+    const fl = r.u8(); const fireCd = r.u8(), health = r.u8(), respawn = r.u16();
+    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, health, respawn };
+    const n = r.u8(); const players: PlayerSnap[] = [];
+    for (let k = 0; k < n; k++) {
+      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, h = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16();
+      players.push({ id, x: px, y: py, z: pz, yaw, pitch, health: h, alive: !!(f & 1), fired: !!(f & 2), kills, deaths });
+    }
+    const ne = r.u8(); const events: GameEvent[] = [];
+    for (let k = 0; k < ne; k++) events.push({ type: r.u8(), a: r.u8(), b: r.u8(), c: r.u8() });
+    return { t, snap: { tick, ack, self, players, events } };
+  }
+  return null;
+}

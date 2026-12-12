@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1000, height: 600 } });
+await p.goto('http://localhost:8080/'); await p.click('#play'); await p.waitForTimeout(1500);
+const g = () => p.evaluate(() => { const a = window.__aishot; return { x: a.net.pred.x.toFixed(2), z: a.net.pred.z.toFixed(2), yaw: a.input.yaw.toFixed(2), alive: a.net.self?.alive, btn: a.input.buttons() }; });
+console.log('start', await g());
+await p.keyboard.down('w'); await p.waitForTimeout(700); console.log('W held', await g()); await p.keyboard.up('w');
+await p.mouse.move(500,300); await p.mouse.down(); await p.mouse.move(560,300,{steps:5}); await p.waitForTimeout(300); console.log('drag/fire', await g()); await p.mouse.up();
+await p.screenshot({ path: '/tmp/mv.png' });
+await b.close();
