@@ -1,0 +1,38 @@
+import { BODY_TOP, EYE_HEIGHT } from '../shared/constants';
+import { raycastMap } from '../shared/physics';
+import type { RemoteView } from './net';
+
+/**
+ * Fire-held aim assist: while shooting, pull the crosshair toward the enemy closest to it (in angle),
+ * if that enemy is visible and inside a small cone. It only changes the player's own yaw/pitch input,
+ * so the server judges exactly what the client aimed at. Same rules for every human player.
+ */
+export class AimAssist {
+  target = -1;
+  acquireDeg = 7; keepDeg = 11; strength = 9; // strength: fraction of remaining error removed per second (exp)
+
+  reset() { this.target = -1; }
+
+  update(dtMs: number, me: { x: number; y: number; z: number }, yaw: number, pitch: number, enemies: RemoteView[]): { yaw: number; pitch: number } | null {
+    const ex = me.x, ey = me.y + EYE_HEIGHT, ez = me.z;
+    let best: { id: number; dy: number; dp: number; ang: number } | null = null;
+    for (const r of enemies) {
+      if (!r.alive) continue;
+      const tx = r.x - ex, ty = r.y + BODY_TOP * 0.75 - ey, tz = r.z - ez;
+      const dist = Math.hypot(tx, ty, tz); if (dist < 0.5 || dist > 80) continue;
+      const wantYaw = Math.atan2(-tx, -tz), wantPitch = Math.atan2(ty, Math.hypot(tx, tz));
+      let dy = wantYaw - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      const dp = wantPitch - pitch;
+      const ang = Math.hypot(dy * Math.cos(pitch), dp) * 180 / Math.PI;
+      const limit = r.id === this.target ? this.keepDeg : this.acquireDeg;
+      if (ang > limit) continue;
+      if (raycastMap([ex, ey, ez], [tx / dist, ty / dist, tz / dist], dist) < dist - 0.3) continue; // behind cover
+      const score = r.id === this.target ? ang * 0.6 : ang; // prefer the current target (no flicking between enemies)
+      if (!best || score < best.ang) best = { id: r.id, dy, dp, ang: score };
+    }
+    if (!best) { this.target = -1; return null; }
+    this.target = best.id;
+    const k = 1 - Math.exp(-this.strength * dtMs / 1000);
+    return { yaw: yaw + best.dy * k, pitch: pitch + best.dp * k };
+  }
+}

@@ -1,5 +1,5 @@
 // Virtual-time netcode test: authoritative server + networked headless clients over simulated links.
-import { BTN, EYE_HEIGHT, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { AIM_PAD, BTN, EYE_HEIGHT, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, eyePos, raycastMap, rayPlayer } from '../shared/physics';
 import { EV_HIT } from '../shared/protocol';
 import { Game } from '../server/game';
@@ -101,7 +101,7 @@ export function runScenario(name: string, link: LinkParams, seconds = 60, seed =
             const o = eyePos(net.pred), d = aimDir(inp.yaw, inp.pitch);
             const wallT = raycastMap(o, d, WEAPON_RANGE);
             let hit = false;
-            for (const r of remotes) { if (!r.alive || r.team === net.myTeam) continue; const h = rayPlayer(o, d, r.x, r.y, r.z); if (h && h.t < wallT) hit = true; }
+            for (const r of remotes) { if (!r.alive || r.team === net.myTeam) continue; const h = rayPlayer(o, d, r.x, r.y, r.z, AIM_PAD); if (h && h.t < wallT) hit = true; }
             if (hit) c.clientHits++;
             verdict.set(c.pid + ':' + inp.seq, hit);
             cinfo.set(c.pid + ':' + inp.seq, { o, d, rt: net.renderTick, remotes, snapTicks: net.snaps.map(s => s.tick).slice(-6) });

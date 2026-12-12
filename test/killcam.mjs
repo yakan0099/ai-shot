@@ -3,7 +3,7 @@ const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
 await p.goto('file:///root/ai-shot/dist/standalone.html'); await p.selectOption('#ping', '40'); await p.click('#play'); await p.waitForTimeout(2000);
-await p.evaluate(() => { window.__aishot.local.game.score = [29, 29]; });
+await p.evaluate(() => { window.__aishot.local.setScore([29, 29]); });
 let shots = 0, sawSlow = false, t0 = 0;
 for (let i = 0; i < 400; i++) {
   await p.waitForTimeout(100);

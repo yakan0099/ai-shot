@@ -1,5 +1,5 @@
 // Real-time test over real WebSockets against the running server (localhost), optional artificial delay.
-import { BTN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { AIM_PAD, BTN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, eyePos, raycastMap, rayPlayer } from '../shared/physics';
 import { EV_HIT } from '../shared/protocol';
 import { ClientNet, Transport } from '../client/net';
@@ -47,7 +47,7 @@ const frameIv = setInterval(() => {
         if (best) { const dx = best.x - e[0], dy = best.y + 1 - e[1], dz = best.z - e[2]; c.yaw = Math.atan2(-dx, -dz); c.pitch = Math.atan2(dy, Math.hypot(dx, dz)); b |= BTN.FIRE; } else c.yaw += 0.03;
         if (net.tickInput(b, c.yaw, c.pitch) && now - start > 3000) {
           const inp = net.pending[net.pending.length - 1]; const o = eyePos(net.pred), d = aimDir(inp.yaw, inp.pitch); const w = raycastMap(o, d, WEAPON_RANGE);
-          if (remotes.some(r => r.alive && r.team !== net.myTeam && (rayPlayer(o, d, r.x, r.y, r.z)?.t ?? Infinity) < w)) c.ch++;
+          if (remotes.some(r => r.alive && r.team !== net.myTeam && (rayPlayer(o, d, r.x, r.y, r.z, AIM_PAD)?.t ?? Infinity) < w)) c.ch++;
         }
       }
     }

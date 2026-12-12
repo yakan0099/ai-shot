@@ -1,12 +1,12 @@
-import { BTN, EYE_HEIGHT, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS } from '../shared/constants';
+import { BODY_DMG, BTN, EYE_HEIGHT, HEAD_DMG, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS } from '../shared/constants';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { EV_HIT, EV_KILL } from '../shared/protocol';
-import { Game } from '../server/game';
 import { ClientNet, Transport } from './net';
-import { LinkSim, LinkParams } from './linksim';
+import type { LinkParams } from './linksim';
 import { InputState } from './input';
 import { Renderer } from './render';
 import { KillCam } from './replay';
+import { AimAssist } from './aimassist';
 import { initAudio, sfxEmpty, sfxHit, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -21,25 +21,13 @@ const PRESETS: Record<string, LinkParams> = {
 };
 
 // ---------- transports ----------
-function localTransport(params: LinkParams) {
-  const now = () => performance.now();
-  const game = new Game(now);
-  let pid = -1;
-  const t: Transport = { send: (b) => up.send(b), onMessage: null, close() { clearInterval(h); } };
-  const down = new LinkSim(params, now, (b) => t.onMessage?.(b));
-  const up = new LinkSim(params, now, (b) => game.onMessage(pid, b));
-  pid = game.addPlayer('나', false, (b) => down.send(b), 0);
-  game.fillBots(); // 5v5: me + 4 AI teammates vs 5 AI enemies
-  let next = now();
-  const h = setInterval(() => {
-    const n = now();
-    up.pump();
-    let k = 0;
-    while (n >= next && k++ < 30) { game.step(); next += TICK_MS; } // catch up after main-thread stalls (no dropped ticks)
-    if (n - next > 1000) next = n;
-    down.pump();
-  }, 2);
-  return { t, game, pump: () => { up.pump(); down.pump(); }, setParams: (p: LinkParams) => { up.params = p; down.params = p; } };
+declare const __WORKER_SRC__: string;
+function localTransport(params: LinkParams, name: string) {
+  const w = new Worker(URL.createObjectURL(new Blob([__WORKER_SRC__], { type: 'text/javascript' })));
+  const t: Transport = { send: (b) => w.postMessage({ t: 'up', b }, [b]), onMessage: null, close() { w.terminate(); } };
+  w.onmessage = (e) => t.onMessage?.(e.data as ArrayBuffer);
+  w.postMessage({ t: 'init', params, name });
+  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }) };
 }
 
 function wsTransport(url: string): Promise<Transport> {
@@ -70,7 +58,7 @@ async function start(mode: 'local' | 'online') {
   let local: ReturnType<typeof localTransport> | null = null;
   let transport: Transport;
   const preset = ($('ping') as HTMLSelectElement).value;
-  if (mode === 'local') { local = localTransport(PRESETS[preset]); transport = local.t; }
+  if (mode === 'local') { local = localTransport(PRESETS[preset], name); transport = local.t; }
   else {
     const url = window.AI_SHOT_WS || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
     transport = await wsTransport(url);
@@ -89,9 +77,9 @@ async function start(mode: 'local' | 'online') {
       if (e.a === net.id) {
         const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show';
         sfxHit(!!e.c);
-        dmgNumber(e.b, e.c ? 80 : 25, !!e.c);
+        dmgNumber(e.b, e.c ? HEAD_DMG : BODY_DMG, !!e.c);
       }
-      r.hitPuff(e.b, !!e.c);
+      { const sh = e.a === net.id ? net.pred : remotesNow.get(e.a); r.hitPuff(e.b, !!e.c, sh); }
       if (e.b === net.id) {
         const v = $('dmg'); v.style.opacity = '0.6'; setTimeout(() => (v.style.opacity = '0'), 180);
         sfxHurt();
@@ -108,7 +96,7 @@ async function start(mode: 'local' | 'online') {
       if (e.b === net.id) { streak = 0; $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
     }
   };
-  let streak = 0;
+  let streak = 0; let lastScoreKey = '';
   // ---- kill-cam of the round-deciding kill ----
   let killcam: KillCam | null = null;
   const endKillcam = () => { killcam = null; r.zoom = 0; document.body.classList.remove('killcam'); $('kc').style.display = 'none'; };
@@ -125,8 +113,8 @@ async function start(mode: 'local' | 'online') {
         }
       },
       hit: (e) => {
-        r.hitPuff(e.b, !!e.c);
-        if (killcam && e.a === killcam.killer) { const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show'; sfxHit(!!e.c); dmgNumber(e.b, e.c ? 80 : 25, !!e.c); }
+        { const sh = killcam?.view().find(q => q.id === e.a); r.hitPuff(e.b, !!e.c, sh); }
+        if (killcam && e.a === killcam.killer) { const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show'; sfxHit(!!e.c); dmgNumber(e.b, e.c ? HEAD_DMG : BODY_DMG, !!e.c); }
       },
       finalKill: (e) => { sfxKill(); killNote(e.c ? '헤드샷 결정타!' : '결정타!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
     });
@@ -196,6 +184,8 @@ async function start(mode: 'local' | 'online') {
   let hudT = 0, lowT = 0, highT = 0;
 
   const alive0 = () => net.self?.alive !== false;
+  const assist = new AimAssist();
+  let prevReload = 0;
   const frame = () => {
     requestAnimationFrame(frame);
     const now = performance.now();
@@ -206,6 +196,12 @@ async function start(mode: 'local' | 'online') {
     const remotes = net.remotes();
     remotesNow = new Map(remotes.map(p => [p.id, p]));
 
+    // fire-held aim assist (tracks the enemy nearest the crosshair)
+    if (!killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
+      const sp = net.selfRenderPos(acc / TICK_MS);
+      const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
+      if (a) { input.yaw = a.yaw; input.pitch = a.pitch; }
+    } else assist.reset();
     acc += dt;
     let ticks = 0;
     while (acc >= TICK_MS && ticks < 6) {
@@ -260,6 +256,19 @@ async function start(mode: 'local' | 'online') {
       r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
 
     }
+    // reload indicator around the crosshair (every frame so the ring moves smoothly)
+    {
+      const rl = killcam ? 0 : net.pred.reload;
+      const el = $('rl');
+      if (rl > 0 && alive0()) {
+        const frac = 1 - (rl - acc / TICK_MS) / RELOAD_TICKS;
+        el.style.display = 'block';
+        ($('rlfg') as unknown as SVGElement).style.strokeDashoffset = String(276.5 * (1 - Math.max(0, Math.min(1, frac))));
+        $('rltxt').textContent = `재장전 ${(Math.max(0, rl - acc / TICK_MS) * TICK_MS / 1000).toFixed(1)}초`;
+      } else el.style.display = 'none';
+      if (prevReload > 0 && rl === 0 && alive0() && net.pred.ammo > 0) { const d = $('rldone'); d.className = ''; void d.offsetWidth; d.className = 'show'; }
+      prevReload = rl;
+    }
     // fps + dynamic resolution
     fpsFrames++; frameAvg += (dt - frameAvg) * 0.05;
     if (now - fpsT >= 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
@@ -283,7 +292,8 @@ async function start(mode: 'local' | 'online') {
       $('kd').textContent = sc ? `${sc.kills} 킬 / ${sc.deaths} 데스` : '';
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
       const mine = net.myTeam;
-      $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 선승</b><span>아군 · 상대</span></div><div class="t r num">${net.score[1 - mine]}</div>`;
+      const scoreKey = `${net.score[mine]}:${net.score[1 - mine]}`;
+      if (scoreKey !== lastScoreKey) { lastScoreKey = scoreKey; $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 선승</b><span>아군 · 상대</span></div><div class="t r num">${net.score[1 - mine]}</div>`; }
       if (net.winner && !killcam) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">아군 ${net.score[mine]} : ${net.score[1 - mine]} 상대 · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
       else $('banner').style.display = 'none';
       if (killcam) $('banner').style.display = 'none';
@@ -302,7 +312,7 @@ async function start(mode: 'local' | 'online') {
   };
   addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); });
   $('boardbtn').addEventListener('click', () => { showBoard(); setTimeout(() => ($('board').style.display = 'none'), 2500); });
-  window.__aishot = { net, r, input, local };
+  window.__aishot = { net, r, input, local, assist };
   requestAnimationFrame(frame);
 }
 

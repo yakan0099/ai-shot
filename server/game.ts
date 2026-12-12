@@ -1,5 +1,5 @@
 import {
-  TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS,
+  TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD,
   BODY_DMG, BTN, HEAD_DMG, MAX_HEALTH, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { TEAM_SPAWNS } from '../shared/map';
@@ -182,7 +182,7 @@ export class Game {
       if (v === p || !v.alive || v.team === p.team) continue; // no friendly fire: shots pass through teammates
       const rp = this.rewound(v.id, vt) ?? { ...v.state, alive: true };
       if (!rp.alive) continue;
-      const hit = rayPlayer(o, d, rp.x, rp.y, rp.z);
+      const hit = rayPlayer(o, d, rp.x, rp.y, rp.z, p.bot ? 0 : AIM_PAD);
       if (hit && hit.t < wallT && (!best || hit.t < best.t)) best = { id: v.id, t: hit.t, head: hit.head };
     }
     if (this.onFireDebug) {

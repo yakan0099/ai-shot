@@ -39,7 +39,7 @@ export class BotBrain {
       this.wobble += 0.05;
       const err = (1.2 - this.skill) * 0.11;
       const wantYaw = Math.atan2(-dx, -dz) + Math.sin(this.wobble * 1.7) * err;
-      const wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + Math.cos(this.wobble * 1.3) * err * 0.6;
+      const wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + Math.cos(this.wobble * 1.3) * err * 0.2;
       const turn = 0.12 * this.skill;
       const dyaw = angDiff(wantYaw, yaw);
       yaw += Math.max(-turn, Math.min(turn, dyaw));

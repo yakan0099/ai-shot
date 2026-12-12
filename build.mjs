@@ -7,7 +7,8 @@ if (what === 'test' || what === 'all') {
   await esbuild.build({ entryPoints: ['test/ws-test.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/ws-test.mjs', logLevel: 'warning' });
 }
 if (what === 'client' || what === 'all') {
-  const r = await esbuild.build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: ['es2020', 'safari15'], write: false, logLevel: 'warning' });
+  const wk = await esbuild.build({ entryPoints: ['client/local-worker.ts'], bundle: true, minify: true, format: 'iife', target: ['es2020', 'safari15'], write: false, logLevel: 'warning' });
+  const r = await esbuild.build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: ['es2020', 'safari15'], write: false, logLevel: 'warning', define: { __WORKER_SRC__: JSON.stringify(wk.outputFiles[0].text) } });
   const js = r.outputFiles[0].text;
   const html = fs.readFileSync('client/index.html', 'utf8');
   fs.writeFileSync('dist/public/app.js', js);

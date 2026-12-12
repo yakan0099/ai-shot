@@ -19,11 +19,13 @@ export const JUMP_SPEED = 7.2;
 
 export const FIRE_INTERVAL_TICKS = 6; // 600 RPM
 export const BODY_DMG = 25;
-export const HEAD_DMG = 80;
+export const HEAD_DMG = 100; // headshot always kills (MAX_HEALTH)
 export const MAX_HEALTH = 100;
 export const RESPAWN_TICKS = 120;
 export const MAX_REWIND_TICKS = 30; // 500ms
 export const WEAPON_RANGE = 200;
+/** extra hitbox margin for human shooters (aim forgiveness; no recoil/spread exists) */
+export const AIM_PAD = 0.1;
 export const TEAM_SIZE = 5;
 export const SCORE_TO_WIN = 30; // team kills
 export const ROUND_END_TICKS = 480; // 8s intermission (kill-cam ~5s + result)

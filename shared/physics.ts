@@ -128,9 +128,10 @@ export function raycastMap(o: number[], d: number[], maxT: number, boxes: Box[] 
 }
 
 /** Returns hit distance and whether it was a headshot, or null. */
-export function rayPlayer(o: number[], d: number[], px: number, py: number, pz: number): { t: number; head: boolean } | null {
-  const th = rayAABB(o, d, [px - HEAD_HALF, py + BODY_TOP, pz - HEAD_HALF], [px + HEAD_HALF, py + BODY_TOP + HEAD_HALF * 2, pz + HEAD_HALF]);
-  const tb = rayAABB(o, d, [px - PLAYER_HALF_W, py, pz - PLAYER_HALF_W], [px + PLAYER_HALF_W, py + BODY_TOP, pz + PLAYER_HALF_W]);
+export function rayPlayer(o: number[], d: number[], px: number, py: number, pz: number, pad = 0): { t: number; head: boolean } | null {
+  const hp = pad * 0.5, hh = HEAD_HALF + hp, bw = PLAYER_HALF_W + pad;
+  const th = rayAABB(o, d, [px - hh, py + BODY_TOP, pz - hh], [px + hh, py + BODY_TOP + HEAD_HALF * 2 + hp, pz + hh]);
+  const tb = rayAABB(o, d, [px - bw, py, pz - bw], [px + bw, py + BODY_TOP, pz + bw]);
   if (th === Infinity && tb === Infinity) return null;
   return th <= tb ? { t: th, head: true } : { t: tb, head: false };
 }

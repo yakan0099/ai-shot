@@ -32,7 +32,6 @@ export class Renderer {
   private vmScene = new THREE.Scene();
   private vmCamera: THREE.PerspectiveCamera;
   private players = new Map<number, PView>();
-  private tracers: Tracer[] = [];
   private gun = new THREE.Group();
   private gunRoot = new THREE.Group();
   private sleeves: THREE.MeshLambertMaterial;
@@ -55,7 +54,7 @@ export class Renderer {
 
   constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
-    this.pixelRatio = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
+    this.pixelRatio = Math.min(devicePixelRatio, 1.5); // start moderate; dynamic resolution raises it if there is headroom
     r.setPixelRatio(this.pixelRatio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -248,12 +247,19 @@ export class Renderer {
     for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); this.players.delete(id); }
   }
 
+  // pooled effects: no allocations per shot (avoids GC hitches)
+  private tracerGeo = (() => { const g = new THREE.CylinderGeometry(0.012, 0.012, 1, 4, 1, true); g.rotateX(Math.PI / 2); return g; })();
+  private tracerPool: Tracer[] = [];
   private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe08a) {
     const len = from.distanceTo(to); if (len < 0.5) return;
-    const geo = new THREE.CylinderGeometry(0.012, 0.012, len, 4, 1, true); geo.rotateX(Math.PI / 2);
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.copy(from).lerp(to, 0.5); m.lookAt(to);
-    this.scene.add(m); this.tracers.push({ line: m, life: 90, max: 90 });
+    let tr = this.tracerPool.find(t => t.life <= 0);
+    if (!tr) {
+      if (this.tracerPool.length >= 40) tr = this.tracerPool.reduce((a, b) => (a.life < b.life ? a : b));
+      else { const m = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.frustumCulled = false; this.scene.add(m); tr = { line: m, life: 0, max: 90 }; this.tracerPool.push(tr); }
+    }
+    const m = tr.line; (m.material as THREE.MeshBasicMaterial).color.setHex(color);
+    m.position.copy(from).lerp(to, 0.5); m.lookAt(to); m.scale.set(1, 1, len); m.visible = true;
+    tr.life = tr.max = 90;
   }
 
   /** world-space hit point and surface normal of a ray against the map */
@@ -291,8 +297,12 @@ export class Renderer {
   }
 
   puff(pos: { x: number; y: number; z: number }, color: number, size = 0.45) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color, transparent: true, depthWrite: false }));
-    s.position.set(pos.x, pos.y, pos.z); s.scale.setScalar(size); this.scene.add(s); this.puffs.push({ s, life: 260 });
+    let pf = this.puffs.find(q => q.life <= 0);
+    if (!pf) {
+      if (this.puffs.length >= 32) pf = this.puffs.reduce((a, b) => (a.life < b.life ? a : b));
+      else { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, transparent: true, depthWrite: false })); this.scene.add(s); pf = { s, life: 0 }; this.puffs.push(pf); }
+    }
+    pf.s.material.color.setHex(color); pf.s.position.set(pos.x, pos.y, pos.z); pf.s.scale.setScalar(size); pf.s.visible = true; pf.life = 260;
   }
 
   /** screen position of a world point (for damage numbers) */
@@ -303,11 +313,74 @@ export class Renderer {
   playerPos(id: number) { const v = this.players.get(id); return v ? v.g.position : null; }
 
   /** victim hit puff at the victim's rendered position */
-  hitPuff(id: number, head: boolean) {
+  // ---- blood ----
+  private bloodN = 600;
+  private bloodPos = new Float32Array(600 * 3).fill(-999); private bloodVel = new Float32Array(600 * 3); private bloodLife = new Float32Array(600); private bloodIdx = 0;
+  private bloodGeo = new THREE.BufferGeometry();
+  private splats: THREE.Mesh[] = []; private splatIdx = 0;
+  private initBlood() {
+    this.bloodGeo.setAttribute('position', new THREE.BufferAttribute(this.bloodPos, 3));
+    const pts = new THREE.Points(this.bloodGeo, new THREE.PointsMaterial({ color: 0xd0101c, size: 0.13, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, depthWrite: false, alphaTest: 0.05 }));
+    pts.frustumCulled = false; this.scene.add(pts);
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+    g.fillStyle = 'rgba(120,0,6,0.92)';
+    g.beginPath(); g.arc(64, 64, 26, 0, 7); g.fill();
+    for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28, d = 22 + Math.random() * 34, r = 3 + Math.random() * 8; g.beginPath(); g.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, 7); g.fill(); }
+    const tex = new THREE.CanvasTexture(c);
+    for (let i = 0; i < 40; i++) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+      m.visible = false; this.scene.add(m); this.splats.push(m);
+    }
+  }
+  private splatAt(p: THREE.Vector3, n: THREE.Vector3, size: number) {
+    const m = this.splats[this.splatIdx = (this.splatIdx + 1) % this.splats.length];
+    m.position.copy(p).addScaledVector(n, 0.012); m.lookAt(p.clone().add(n)); m.rotateZ(Math.random() * 6.28);
+    m.scale.setScalar(size); m.visible = true; (m.material as THREE.MeshBasicMaterial).opacity = 1; m.userData.life = 8000;
+  }
+
+  /** hit reaction on a victim: flash, flinch, blood spray along the bullet, red mist, splatter on the wall/floor behind */
+  hitPuff(id: number, head: boolean, from?: { x: number; z: number }) {
     const v = this.players.get(id); if (!v) return;
+    if (!this.bloodGeo.attributes.position) this.initBlood();
     v.hitT = 140; v.flinch = head ? 1 : 0.6;
-    this.sparksAt(new THREE.Vector3(v.g.position.x, v.g.position.y + (head ? 1.65 : 1.15), v.g.position.z), new THREE.Vector3(0, 0.5, 0), head ? 16 : 10);
-    this.puff({ x: v.g.position.x, y: v.g.position.y + (head ? 1.65 : 1.15), z: v.g.position.z }, head ? 0xff4040 : 0xffd0c0, head ? 0.6 : 0.45);
+    const hp = new THREE.Vector3(v.g.position.x, v.g.position.y + (head ? 1.62 : 1.15), v.g.position.z);
+    const dir = new THREE.Vector3(from ? hp.x - from.x : 0, 0, from ? hp.z - from.z : 1); dir.normalize();
+    const count = head ? 110 : 60;
+    for (let k = 0; k < count; k++) {
+      const i = this.bloodIdx = (this.bloodIdx + 1) % this.bloodN;
+      this.bloodPos[i * 3] = hp.x + (Math.random() - 0.5) * 0.15; this.bloodPos[i * 3 + 1] = hp.y + (Math.random() - 0.5) * 0.15; this.bloodPos[i * 3 + 2] = hp.z + (Math.random() - 0.5) * 0.15;
+      const sp = (head ? 4.5 : 3) * (0.4 + Math.random());
+      this.bloodVel[i * 3] = dir.x * sp + (Math.random() - 0.5) * 2.4;
+      this.bloodVel[i * 3 + 1] = (Math.random() * 2.2) + (head ? 1 : 0.3);
+      this.bloodVel[i * 3 + 2] = dir.z * sp + (Math.random() - 0.5) * 2.4;
+      this.bloodLife[i] = 0.45 + Math.random() * 0.45;
+    }
+    this.puff(hp, head ? 0xff1a24 : 0xe0141e, head ? 1.6 : 1.1);
+    this.puff(hp.clone().addScaledVector(dir, 0.5), 0xa00010, head ? 1.2 : 0.8);
+    this.puff(hp.clone().addScaledVector(dir, 1.0), 0x80000c, head ? 0.9 : 0.6);
+    // splatter on whatever is behind the victim (within 3.5m), and a drop on the floor
+    const o = [hp.x, hp.y, hp.z], d = [dir.x, -0.15, dir.z];
+    const imp = this.impact(o, d);
+    if (imp.t < 3.5) this.splatAt(imp.p, imp.n, head ? 1.3 : 0.9);
+    this.splatAt(new THREE.Vector3(v.g.position.x + dir.x * 0.6, v.g.position.y + 0.005, v.g.position.z + dir.z * 0.6), new THREE.Vector3(0, 1, 0), head ? 1.0 : 0.7);
+  }
+
+  private updateBlood(dt: number, frameMs: number) {
+    if (!this.bloodGeo.attributes.position) return;
+    for (let i = 0; i < this.bloodN; i++) {
+      if (this.bloodLife[i] <= 0) continue;
+      this.bloodLife[i] -= dt;
+      if (this.bloodLife[i] <= 0 || this.bloodPos[i * 3 + 1] < 0.02) { this.bloodLife[i] = 0; this.bloodPos[i * 3 + 1] = -999; continue; }
+      this.bloodVel[i * 3 + 1] -= 14 * dt;
+      for (let a = 0; a < 3; a++) this.bloodPos[i * 3 + a] += this.bloodVel[i * 3 + a] * dt;
+    }
+    (this.bloodGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    for (const m of this.splats) {
+      if (!m.visible) continue;
+      m.userData.life -= frameMs;
+      if (m.userData.life < 2000) (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, m.userData.life / 2000);
+      if (m.userData.life <= 0) m.visible = false;
+    }
   }
 
   localShot(eye: { x: number; y: number; z: number }, yaw: number, pitch: number) {
@@ -359,15 +432,17 @@ export class Renderer {
     if (this.flashLife > 0) { this.flashLife -= frameMs; if (this.flashLife <= 0) this.vmFlash.visible = false; }
     if (this.muzzleLight) this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - frameMs * 0.2);
 
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
-      const t = this.tracers[i]; t.life -= frameMs;
+    for (const t of this.tracerPool) {
+      if (t.life <= 0) continue;
+      t.life -= frameMs;
       (t.line.material as THREE.MeshBasicMaterial).opacity = Math.max(0, t.life / t.max) * 0.85;
-      if (t.life <= 0) { this.scene.remove(t.line); t.line.geometry.dispose(); (t.line.material as THREE.Material).dispose(); this.tracers.splice(i, 1); }
+      if (t.life <= 0) t.line.visible = false;
     }
-    for (let i = this.puffs.length - 1; i >= 0; i--) {
-      const pf = this.puffs[i]; pf.life -= frameMs;
+    for (const pf of this.puffs) {
+      if (pf.life <= 0) continue;
+      pf.life -= frameMs;
       pf.s.scale.multiplyScalar(1 + dt * 2.5); pf.s.material.opacity = Math.max(0, pf.life / 260);
-      if (pf.life <= 0) { this.scene.remove(pf.s); pf.s.material.dispose(); this.puffs.splice(i, 1); }
+      if (pf.life <= 0) pf.s.visible = false;
     }
     for (let i = 0; i < this.sparkLife.length; i++) {
       if (this.sparkLife[i] <= 0) continue;
@@ -377,6 +452,7 @@ export class Renderer {
       for (let a = 0; a < 3; a++) this.sparkPos[i * 3 + a] += this.sparkVel[i * 3 + a] * dt;
     }
     (this.sparkGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    this.updateBlood(dt, frameMs);
 
     this.renderer.info.reset();
     this.renderer.clear();

@@ -1,0 +1,34 @@
+// Practice-mode game server running in its own thread so rendering hitches never delay the simulation.
+import { TICK_MS } from '../shared/constants';
+import { Game } from '../server/game';
+import { LinkSim, LinkParams } from './linksim';
+
+const now = () => performance.now();
+let game: Game | null = null;
+let up: LinkSim, down: LinkSim; let pid = -1;
+const pending: ArrayBuffer[] = [];
+
+self.onmessage = (ev: MessageEvent) => {
+  const m = ev.data;
+  if (m.t === 'init') {
+    const params: LinkParams = m.params;
+    game = new Game(now);
+    down = new LinkSim(params, now, (b) => pending.push(b));
+    up = new LinkSim(params, now, (b) => game!.onMessage(pid, b));
+    pid = game.addPlayer(m.name || '나', false, (b) => down.send(b), 0);
+    game.fillBots();
+    let next = now();
+    const loop = () => {
+      const n = now();
+      up.pump();
+      let k = 0;
+      while (n >= next && k++ < 30) { game!.step(); next += TICK_MS; }
+      if (n - next > 1000) next = n;
+      down.pump();
+      if (pending.length) { for (const b of pending) (self as any).postMessage(b, [b]); pending.length = 0; }
+    };
+    setInterval(loop, 1);
+  } else if (m.t === 'up') up.send(m.b);
+  else if (m.t === 'params') { up.params = m.params; down.params = m.params; }
+  else if (m.t === 'score' && game) game.score = m.score; // test hook
+};
