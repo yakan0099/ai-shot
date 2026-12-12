@@ -1,4 +1,5 @@
-import { EYE_HEIGHT, TICK_MS } from '../shared/constants';
+import { EYE_HEIGHT, SCORE_TO_WIN, TICK_MS } from '../shared/constants';
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { EV_HIT, EV_KILL } from '../shared/protocol';
 import { Game } from '../server/game';
 import { ClientNet, Transport } from './net';
@@ -48,12 +49,12 @@ function playBlip(freq: number, vol = 0.2) {
 function localTransport(params: LinkParams) {
   const now = () => performance.now();
   const game = new Game(now);
-  for (let i = 0; i < 5; i++) game.addPlayer(['알파봇', '브라보봇', '찰리봇', '델타봇', '에코봇'][i], true, null);
   let pid = -1;
   const t: Transport = { send: (b) => up.send(b), onMessage: null, close() { clearInterval(h); } };
   const down = new LinkSim(params, now, (b) => t.onMessage?.(b));
   const up = new LinkSim(params, now, (b) => game.onMessage(pid, b));
-  pid = game.addPlayer('나', false, (b) => down.send(b));
+  pid = game.addPlayer('나', false, (b) => down.send(b), 0);
+  game.fillBots(); // 5v5: me + 4 AI teammates vs 5 AI enemies
   let next = now();
   const h = setInterval(() => {
     const n = now();
@@ -110,7 +111,8 @@ async function start(mode: 'local' | 'online') {
       if (e.b === net.id) { const v = $('dmg'); v.style.opacity = '0.55'; setTimeout(() => (v.style.opacity = '0'), 150); }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
-      div.innerHTML = `<b>${nameOf(e.a)}</b> ${e.c ? '🎯' : '→'} ${nameOf(e.b)}`;
+      const tc = (id: number) => (net.roster.get(id)?.team ?? 0) === 0 ? 'r' : 'b';
+      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> ${e.c ? '◎' : '→'} <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
       if (e.a === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 5000);
       while (feed.children.length > 5) feed.lastChild!.remove();
@@ -147,7 +149,7 @@ async function start(mode: 'local' | 'online') {
     if (acc > TICK_MS * 6) acc = 0;
     const alive = net.self?.alive !== false;
     const p = net.selfRenderPos(acc / TICK_MS);
-    r.updatePlayers(remotes);
+    r.updatePlayers(remotes, net.myTeam);
     r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
 
     // fps + dynamic resolution
@@ -165,7 +167,11 @@ async function start(mode: 'local' | 'online') {
       ($('hpbar') as HTMLElement).style.width = (s ? s.health : 100) + '%';
       const sc = net.scores.get(net.id);
       $('kd').textContent = sc ? `${sc.kills} 킬 / ${sc.deaths} 데스` : '';
-      $('dead').style.display = s && !s.alive ? 'flex' : 'none';
+      $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
+      const mine = net.myTeam;
+      $('score').innerHTML = `<span class="r${mine === 0 ? ' me' : ''}">레드 ${net.score[0]}</span> : <span class="b${mine === 1 ? ' me' : ''}">${net.score[1]} 블루</span><div class="goal">먼저 ${SCORE_TO_WIN}킬</div>`;
+      if (net.winner) { $('banner').style.display = 'flex'; $('banner').textContent = (net.winner - 1 === mine ? '승리! ' : '패배 ') + `(${net.score[0]} : ${net.score[1]}) · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드`; }
+      else $('banner').style.display = 'none';
       if (s && !s.alive) $('respawn').textContent = (s.respawn / 60).toFixed(1);
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
       $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x`;
@@ -174,7 +180,8 @@ async function start(mode: 'local' | 'online') {
   };
   const showBoard = () => {
     const rows = [...net.scores.entries()].sort((a, b) => b[1].kills - a[1].kills)
-      .map(([id, s]) => `<tr${id === net.id ? ' class="mine"' : ''}><td>${nameOf(id)}</td><td>${s.kills}</td><td>${s.deaths}</td></tr>`).join('');
+      .sort((a, b) => (net.roster.get(a[0])?.team ?? 0) - (net.roster.get(b[0])?.team ?? 0))
+      .map(([id, s]) => `<tr class="${(net.roster.get(id)?.team ?? 0) ? 'b' : 'r'}${id === net.id ? ' mine' : ''}"><td>${esc(nameOf(id))}${net.roster.get(id)?.bot ? ' (AI)' : ''}</td><td>${s.kills}</td><td>${s.deaths}</td></tr>`).join('');
     $('board').innerHTML = `<table><tr><th>이름</th><th>킬</th><th>데스</th></tr>${rows}</table>`;
     $('board').style.display = 'block';
   };

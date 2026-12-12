@@ -42,12 +42,12 @@ const frameIv = setInterval(() => {
         c.yaw += 0.02; net.tickInput(c.btn, c.yaw, 0);
       } else {
         const e = eyePos(net.pred); let best: any = null, bd = 1e9;
-        for (const r of remotes) { if (!r.alive) continue; const dx = r.x - e[0], dy = r.y + 1 - e[1], dz = r.z - e[2]; const d = Math.hypot(dx, dy, dz); if (d > 40 || raycastMap(e, [dx / d, dy / d, dz / d], d) < d) continue; if (d < bd) { bd = d; best = r; } }
+        for (const r of remotes) { if (!r.alive || r.team === net.myTeam) continue; const dx = r.x - e[0], dy = r.y + 1 - e[1], dz = r.z - e[2]; const d = Math.hypot(dx, dy, dz); if (d > 40 || raycastMap(e, [dx / d, dy / d, dz / d], d) < d) continue; if (d < bd) { bd = d; best = r; } }
         let b = now % 1000 < 500 ? BTN.LEFT : BTN.RIGHT;
         if (best) { const dx = best.x - e[0], dy = best.y + 1 - e[1], dz = best.z - e[2]; c.yaw = Math.atan2(-dx, -dz); c.pitch = Math.atan2(dy, Math.hypot(dx, dz)); b |= BTN.FIRE; } else c.yaw += 0.03;
         if (net.tickInput(b, c.yaw, c.pitch) && now - start > 3000) {
           const inp = net.pending[net.pending.length - 1]; const o = eyePos(net.pred), d = aimDir(inp.yaw, inp.pitch); const w = raycastMap(o, d, WEAPON_RANGE);
-          if (remotes.some(r => r.alive && (rayPlayer(o, d, r.x, r.y, r.z)?.t ?? Infinity) < w)) c.ch++;
+          if (remotes.some(r => r.alive && r.team !== net.myTeam && (rayPlayer(o, d, r.x, r.y, r.z)?.t ?? Infinity) < w)) c.ch++;
         }
       }
     }

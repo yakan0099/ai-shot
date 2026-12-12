@@ -4,7 +4,6 @@ import { MAP_BOXES } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 
-const COLORS = [0xff5555, 0x55aaff, 0x55dd77, 0xffbb33, 0xcc66ff, 0x33dddd, 0xff77bb, 0xaaaa44, 0xffffff, 0xff8844, 0x8888ff, 0x44ff99, 0xdd4444, 0x66ccff, 0xbbff55, 0xff55ff];
 
 interface Tracer { line: THREE.Line; life: number; }
 
@@ -70,11 +69,12 @@ export class Renderer {
   }
   setPixelRatio(r: number) { this.pixelRatio = r; this.renderer.setPixelRatio(r); }
 
-  private playerMesh(id: number) {
+  private playerMesh(id: number, team: number, mate: boolean) {
     let g = this.players.get(id);
-    if (g) return g;
+    if (g && g.userData.team === team) return g;
+    if (g) { this.scene.remove(g); this.players.delete(id); }
     g = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: COLORS[id % COLORS.length] });
+    const mat = new THREE.MeshLambertMaterial({ color: team === 0 ? 0xd8443a : 0x3a78d8 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(PLAYER_HALF_W * 2, BODY_TOP, PLAYER_HALF_W * 2), mat);
     body.position.y = BODY_TOP / 2;
     const head = new THREE.Mesh(new THREE.BoxGeometry(HEAD_HALF * 2, HEAD_HALF * 2, HEAD_HALF * 2), new THREE.MeshLambertMaterial({ color: 0xf0d0b0 }));
@@ -82,15 +82,20 @@ export class Renderer {
     const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.6), new THREE.MeshLambertMaterial({ color: 0x222222 }));
     gun.position.set(0.25, 1.25, -0.3); gun.name = 'gun';
     g.add(body, head, gun);
+    g.userData.team = team;
+    if (mate) { // teammate marker above head
+      const mk = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.22, 4), new THREE.MeshBasicMaterial({ color: 0x7dffa0 }));
+      mk.rotation.x = Math.PI; mk.position.y = 2.25; g.add(mk);
+    }
     this.scene.add(g); this.players.set(id, g);
     return g;
   }
 
-  updatePlayers(list: RemoteView[]) {
+  updatePlayers(list: RemoteView[], myTeam: number) {
     const seen = new Set<number>();
     for (const p of list) {
       seen.add(p.id);
-      const g = this.playerMesh(p.id);
+      const g = this.playerMesh(p.id, p.team, p.team === myTeam);
       g.visible = p.alive;
       g.position.set(p.x, p.y, p.z);
       g.rotation.y = p.yaw;

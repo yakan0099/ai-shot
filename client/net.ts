@@ -10,7 +10,7 @@ export interface Transport {
   close(): void;
 }
 
-export interface RemoteView { id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; health: number; }
+export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; health: number; }
 
 function lerpAngle(a: number, b: number, f: number) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * f; }
 
@@ -39,6 +39,7 @@ export class ClientNet {
   roster = new Map<number, RosterEntry>();
   scores = new Map<number, { kills: number; deaths: number }>();
   latestPlayers: PlayerSnap[] = [];
+  score: [number, number] = [0, 0]; winner = 0; roundTimer = 0; myTeam = 0;
   stats: NetStats = { corrections: 0, correctionSum: 0, maxCorrection: 0, snapshots: 0, stallFrames: 0, frames: 0, lastCorrection: 0 };
   onEvent: ((e: GameEvent) => void) | null = null;
   onCorrection: ((info: any) => void) | null = null;
@@ -87,6 +88,8 @@ export class ClientNet {
     while (this.snaps.length > 2 && this.snaps[1].tick < this.renderTick - 2) this.snaps.shift();
     if (this.snaps.length > 240) this.snaps.shift();
     this.latestPlayers = s.players;
+    this.score = s.score; this.winner = s.winner; this.roundTimer = s.roundTimer;
+    const meP = s.players.find(p => p.id === this.id); if (meP) this.myTeam = meP.team;
     for (const p of s.players) this.scores.set(p.id, { kills: p.kills, deaths: p.deaths });
     for (const e of s.events) this.onEvent?.(e);
 
@@ -184,7 +187,7 @@ export class ClientNet {
       const ff = teleport ? 0 : f; // must match server rewind rules (server/game.ts rewound())
       const src = pa;
       out.push({
-        id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
+        team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
         yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, health: src.health,
       });
     }

@@ -27,7 +27,7 @@ export class BotBrain {
     if (g.tick % 8 === p.id % 8) {
       let best = -1, bd = 1e9;
       for (const o of g.players.values()) {
-        if (o === p || !o.alive) continue;
+        if (o === p || !o.alive || o.team === p.team) continue;
         const d = Math.hypot(o.state.x - s.x, o.state.z - s.z);
         if (d < bd && this.visible(g, p, o)) { bd = d; best = o.id; }
       }

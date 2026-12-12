@@ -30,15 +30,20 @@ button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;font-
 #hitmark:before{left:14px;top:0;width:2px;height:30px}#hitmark:after{top:14px;left:0;height:2px;width:30px}
 #hitmark.show{opacity:1}#hitmark.head:before,#hitmark.head:after{background:#ff3b30}
 #dmg{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 40px #f00;opacity:0;transition:opacity .15s;z-index:4}
-#stats{position:fixed;left:8px;top:6px;font:12px ui-monospace,monospace;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px;z-index:7}
+#stats{position:fixed;left:8px;top:6px;max-width:40vw;font:12px ui-monospace,monospace;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px;z-index:7}
 #hpbox{position:fixed;left:16px;bottom:16px;width:200px;z-index:7}
 #hp{font-size:28px;font-weight:800}#hpbarw{height:8px;background:rgba(255,255,255,.2);border-radius:4px;overflow:hidden}#hpbar{height:100%;background:#4cd964;width:100%}
 #kd{position:fixed;right:16px;bottom:16px;font-size:16px;font-weight:700;z-index:7}
 #feed{position:fixed;right:10px;top:8px;font-size:14px;text-align:right;z-index:7}
 #feed div{background:rgba(0,0,0,.5);padding:3px 8px;border-radius:5px;margin-bottom:3px}#feed .mine{background:rgba(255,90,79,.6)}
 #dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(80,0,0,.35);font-size:24px;z-index:8;pointer-events:none}
+#score{position:fixed;left:50%;top:8px;transform:translateX(-50%);background:rgba(0,0,0,.5);padding:5px 14px;border-radius:8px;font-size:18px;font-weight:800;z-index:7;text-align:center;white-space:nowrap}
+#score .goal{font-size:11px;font-weight:400;opacity:.7}
+.r{color:#ff6b61}.b{color:#6ea4ff}#score .me{text-decoration:underline}
+#banner{position:fixed;inset:0;display:none;align-items:center;justify-content:center;font-size:30px;font-weight:800;background:rgba(0,0,0,.4);z-index:8;pointer-events:none;text-align:center;padding:20px}
+#board tr.r td:first-child{color:#ff8a80}#board tr.b td:first-child{color:#8ab4ff}
 #board{position:fixed;left:50%;top:15%;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:14px 20px;border-radius:12px;display:none;z-index:9}
-#board td,#board th{padding:4px 14px;text-align:left}#board .mine{color:#ff8a80}
+#board td,#board th{padding:4px 14px;text-align:left}#board .mine td{font-weight:800;text-decoration:underline}
 #status{color:#ffb4ac;font-size:13px;margin-top:10px}
 #touch,#fire,#jump,#boardbtn,#joy{display:none}
 body.touch #touch{display:block;position:fixed;inset:0;z-index:3}
@@ -58,7 +63,7 @@ body.touch #hpbox{width:150px}
 <canvas id="c"></canvas>
 <div id="menu"><div class="card">
   <h1>AI <span>SHOT</span></h1>
-  <div class="sub">온라인 FPS · v0.1 첫 플레이 버전</div>
+  <div class="sub">온라인 FPS · v0.2 · 5대5 팀전 (사람 1대1 + 팀마다 AI 봇 4명)</div>
   <label>닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
   <label>연습 모드 네트워크 환경 (지연 체감 테스트)</label>
   <select id="ping">
@@ -69,8 +74,8 @@ body.touch #hpbox{width:150px}
     <option value="200">핑 200ms ±40, 손실 2% (나쁜 환경)</option>
   </select>
   <label>마우스 감도</label><input id="sens" type="range" min="0.5" max="6" step="0.1">
-  <button id="play">연습 시작 (봇 5명)</button>
-  <button id="online">온라인 접속</button>
+  <button id="play">연습 시작 (나 + AI 4명 vs AI 5명)</button>
+  <button id="online">온라인 1대1 매칭</button>
   <div id="status"></div>
   <div class="help"><b>PC</b>: 화면 클릭 후 마우스로 조준 · WASD 이동 · 스페이스 점프 · 좌클릭 사격 · Tab 점수판 (마우스 잠금이 안 되면 드래그 또는 방향키로 조준)<br><b>모바일</b>: 왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 사격 버튼(누른 채 드래그하면 조준도 됨)</div>
 </div></div>
@@ -80,7 +85,7 @@ body.touch #hpbox{width:150px}
   <div id="hpbox"><div id="hp">100</div><div id="hpbarw"><div id="hpbar"></div></div></div>
   <div id="kd"></div>
   <div id="dead"><div>사망</div><div style="font-size:16px;margin-top:6px">리스폰까지 <span id="respawn"></span>초</div></div>
-  <div id="board"></div>
+  <div id="board"></div><div id="score"></div><div id="banner"></div>
   <div id="touch"></div><div id="joy"><div id="knob"></div></div>
   <div id="fire">사격</div><div id="jump">점프</div><button id="boardbtn">점수</button>
 </div>

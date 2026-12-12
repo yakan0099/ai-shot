@@ -1,7 +1,8 @@
 import {
+  TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS,
   BODY_DMG, BTN, HEAD_DMG, MAX_HEALTH, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
-import { SPAWNS } from '../shared/map';
+import { TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, eyePos, Input, newState, PState, raycastMap, rayPlayer, stepPlayer } from '../shared/physics';
 import {
@@ -11,7 +12,7 @@ import {
 import { BotBrain } from './bot';
 
 export interface SPlayer {
-  id: number; name: string; bot: BotBrain | null;
+  id: number; name: string; bot: BotBrain | null; team: number;
   state: PState; yaw: number; pitch: number;
   health: number; alive: boolean; respawn: number;
   kills: number; deaths: number;
@@ -31,16 +32,23 @@ export class Game {
   stats: GameStats = { tickMs: [], hits: 0, shots: 0, rewindTicks: [], bytesOut: 0, snapshotsOut: 0 };
   onShot: ((shooter: number, victim: number, head: boolean, rewind: number) => void) | null = null;
   onFireDebug: ((info: { shooter: number; seq: number; viewTick: number; vt: number; latest: number; found: number; hit: boolean; deadTarget: boolean; o: number[]; d: number[]; targets: any[] }) => void) | null = null;
-  private spawnIdx = Math.floor(Math.random() * SPAWNS.length);
+  private spawnIdx = 0;
+  score: [number, number] = [0, 0];
+  winner = 0; // 0 playing, 1 red won, 2 blue won (intermission)
+  roundTimer = 0;
+  private botNames = ['알파', '브라보', '찰리', '델타', '에코', '폭스', '골프', '호텔', '인디고', '줄리엣'];
 
   constructor(public now: () => number = () => performance.now()) {}
 
   private freeId(): number { for (let i = 1; i <= MAX_PLAYERS; i++) if (!this.players.has(i)) return i; return -1; }
 
-  addPlayer(name: string, isBot: boolean, send: ((b: ArrayBuffer) => void) | null): number {
+  teamCount(t: number) { let n = 0; for (const p of this.players.values()) if (p.team === t) n++; return n; }
+
+  addPlayer(name: string, isBot: boolean, send: ((b: ArrayBuffer) => void) | null, team?: number): number {
     const id = this.freeId(); if (id < 0) return -1;
+    if (team === undefined) team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
     const p: SPlayer = {
-      id, name, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
+      id, name, team, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
       health: MAX_HEALTH, alive: true, respawn: 0, kills: 0, deaths: 0,
       queue: [], lastSeq: 0, protect: 0, budget: 4, fired: false, send,
     };
@@ -51,26 +59,42 @@ export class Game {
     return id;
   }
   removePlayer(id: number) { this.players.delete(id); this.broadcastRoster(); }
+
+  /** Keep each team at TEAM_SIZE: humans take a slot from a bot of their team. */
+  fillBots() {
+    for (const t of [0, 1]) {
+      while (this.teamCount(t) > TEAM_SIZE) {
+        const b = [...this.players.values()].find(p => p.bot && p.team === t); if (!b) break; this.players.delete(b.id);
+      }
+      while (this.teamCount(t) < TEAM_SIZE) {
+        const used = new Set([...this.players.values()].map(p => p.name));
+        const nm = (this.botNames.find(n => !used.has(n + '봇')) ?? 'AI') + '봇';
+        if (this.addPlayer(nm, true, null, t) < 0) break;
+      }
+    }
+    this.broadcastRoster();
+  }
   humanCount() { let n = 0; for (const p of this.players.values()) if (!p.bot) n++; return n; }
   botIds() { return [...this.players.values()].filter(p => p.bot).map(p => p.id); }
 
   broadcastRoster() {
-    const buf = encodeRoster([...this.players.values()].map(p => ({ id: p.id, bot: !!p.bot, name: p.name })));
+    const buf = encodeRoster([...this.players.values()].map(p => ({ id: p.id, bot: !!p.bot, team: p.team, name: p.name })));
     for (const p of this.players.values()) p.send?.(buf);
   }
 
   private spawn(p: SPlayer) {
     // pick spawn farthest from living enemies among a few candidates
-    let best = SPAWNS[0], bestD = -1;
-    for (let k = 0; k < SPAWNS.length; k++) {
-      const s = SPAWNS[(this.spawnIdx + k) % SPAWNS.length];
-      let dmin = 1e9;
-      for (const o of this.players.values()) if (o !== p && o.alive) dmin = Math.min(dmin, Math.hypot(o.state.x - s[0], o.state.z - s[2]));
+    const SP = TEAM_SPAWNS[p.team];
+    let best = SP[0], bestD = -1;
+    for (let k = 0; k < SP.length; k++) {
+      const s = SP[(this.spawnIdx + k) % SP.length];
+      let dmin = 1e9; // stay away from enemies and avoid stacking on teammates
+      for (const o of this.players.values()) if (o !== p && o.alive) dmin = Math.min(dmin, Math.hypot(o.state.x - s[0], o.state.z - s[2]) * (o.team === p.team ? 3 : 1));
       if (dmin > bestD) { bestD = dmin; best = s; }
     }
-    this.spawnIdx = (this.spawnIdx + 1) % SPAWNS.length;
+    this.spawnIdx = (this.spawnIdx + 1) % SP.length;
     p.state = newState(best[0], best[1], best[2]);
-    p.yaw = Math.atan2(best[0], best[2]); // face center
+    p.yaw = p.team === 0 ? -Math.PI / 2 : Math.PI / 2; // face the enemy side
     p.health = MAX_HEALTH; p.alive = true; p.protect = SPAWN_PROTECT_TICKS;
   }
 
@@ -94,9 +118,15 @@ export class Game {
     }
   }
 
+  private resetRound() {
+    this.score = [0, 0]; this.winner = 0;
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.queue.length = 0; this.spawn(p); }
+  }
+
   step() {
     const t0 = this.now();
     this.tick++;
+    if (this.winner && --this.roundTimer <= 0) this.resetRound();
     for (const p of this.players.values()) {
       p.fired = false;
       if (p.bot) { p.queue.push(p.bot.think(this, p)); }
@@ -149,7 +179,7 @@ export class Game {
     const vt = Math.max(latest - MAX_REWIND_TICKS, Math.min(latest, inp.viewTick));
     let best: { id: number; t: number; head: boolean } | null = null;
     for (const v of this.players.values()) {
-      if (v === p || !v.alive) continue;
+      if (v === p || !v.alive || v.team === p.team) continue; // no friendly fire: shots pass through teammates
       const rp = this.rewound(v.id, vt) ?? { ...v.state, alive: true };
       if (!rp.alive) continue;
       const hit = rayPlayer(o, d, rp.x, rp.y, rp.z);
@@ -158,7 +188,7 @@ export class Game {
     if (this.onFireDebug) {
       let found = 0, deadTarget = false; const targets: any[] = [];
       for (const v of this.players.values()) {
-        if (v === p) continue; const rp = this.rewound(v.id, vt); if (rp) found++; targets.push({ id: v.id, rp, aliveNow: v.alive });
+        if (v === p || v.team === p.team) continue; const rp = this.rewound(v.id, vt); if (rp) found++; targets.push({ id: v.id, rp, aliveNow: v.alive });
         if (rp && rp.alive && (!v.alive || v.protect > 0)) { const h = rayPlayer(o, d, rp.x, rp.y, rp.z); if (h && h.t < wallT) deadTarget = true; }
       }
       this.onFireDebug({ shooter: p.id, seq: inp.seq, viewTick: inp.viewTick, vt, latest, found, hit: !!best, deadTarget, o, d, targets });
@@ -166,13 +196,14 @@ export class Game {
     if (!best) return;
     this.stats.hits++; this.stats.rewindTicks.push(this.tick - vt);
     const v = this.players.get(best.id)!;
-    if (v.protect > 0) return; // spawn protection (ends early when the player fires)
+    if (v.protect > 0 || this.winner) return; // spawn protection / intermission (ends early when the player fires)
     const dmg = best.head ? HEAD_DMG : BODY_DMG;
     v.health = Math.max(0, v.health - dmg);
     this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: best.head ? 1 : 0 });
     this.onShot?.(p.id, v.id, best.head, this.tick - vt);
     if (v.health <= 0) {
       v.alive = false; v.respawn = RESPAWN_TICKS; v.deaths++; p.kills++;
+      if (++this.score[p.team] >= SCORE_TO_WIN && !this.winner) { this.winner = p.team + 1; this.roundTimer = ROUND_END_TICKS; }
       v.state.vx = v.state.vz = 0;
       this.pendingEvents.push({ type: EV_KILL, a: p.id, b: v.id, c: best.head ? 1 : 0 });
     }
@@ -181,13 +212,14 @@ export class Game {
   private sendSnapshots() {
     const players: PlayerSnap[] = [];
     for (const p of this.players.values()) {
-      players.push({ id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, health: p.health, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths });
+      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, health: p.health, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths });
     }
     const events = this.pendingEvents.splice(0, 60);
     for (const p of this.players.values()) {
       if (!p.send) continue;
       const s = p.state;
       const buf = encodeSnapshot({
+        score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
         self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, health: p.health, alive: p.alive, respawn: Math.max(0, p.respawn) },
         players, events,

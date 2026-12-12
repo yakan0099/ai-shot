@@ -78,7 +78,7 @@ export function runScenario(name: string, link: LinkParams, seconds = 60, seed =
           const e = eyePos(me);
           let best: any = null, bd = 1e9;
           for (const r of remotes) {
-            if (!r.alive) continue;
+            if (!r.alive || r.team === net.myTeam) continue;
             const dx = r.x - e[0], dy = r.y + 1.0 - e[1], dz = r.z - e[2];
             const dist = Math.hypot(dx, dy, dz);
             if (dist > 40) continue;
@@ -101,7 +101,7 @@ export function runScenario(name: string, link: LinkParams, seconds = 60, seed =
             const o = eyePos(net.pred), d = aimDir(inp.yaw, inp.pitch);
             const wallT = raycastMap(o, d, WEAPON_RANGE);
             let hit = false;
-            for (const r of remotes) { if (!r.alive) continue; const h = rayPlayer(o, d, r.x, r.y, r.z); if (h && h.t < wallT) hit = true; }
+            for (const r of remotes) { if (!r.alive || r.team === net.myTeam) continue; const h = rayPlayer(o, d, r.x, r.y, r.z); if (h && h.t < wallT) hit = true; }
             if (hit) c.clientHits++;
             verdict.set(c.pid + ':' + inp.seq, hit);
             cinfo.set(c.pid + ':' + inp.seq, { o, d, rt: net.renderTick, remotes, snapTicks: net.snaps.map(s => s.tick).slice(-6) });
