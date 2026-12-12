@@ -250,7 +250,7 @@ export class Renderer {
   // pooled effects: no allocations per shot (avoids GC hitches)
   private tracerGeo = (() => { const g = new THREE.CylinderGeometry(0.012, 0.012, 1, 8, 1, true); g.rotateX(Math.PI / 2); return g; })();
   private tracerPool: Tracer[] = [];
-  private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe08a, radius = 0.012, alpha = 0.85) {
+  private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe08a, radius = 0.012, alpha = 0.85, life = 90) {
     const len = from.distanceTo(to); if (len < 0.5) return;
     let tr = this.tracerPool.find(t => t.life <= 0);
     if (!tr) {
@@ -259,7 +259,7 @@ export class Renderer {
     }
     const m = tr.line; (m.material as THREE.MeshBasicMaterial).color.setHex(color);
     m.position.copy(from).lerp(to, 0.5); m.lookAt(to); const k = radius / 0.012; m.scale.set(k, k, len); m.visible = true; m.userData.alpha = alpha;
-    tr.life = tr.max = 90;
+    tr.life = tr.max = life;
   }
 
   /** world-space hit point and surface normal of a ray against the map */
@@ -388,7 +388,9 @@ export class Renderer {
     const { p, n } = this.impact(o, d);
     const muzzle = new THREE.Vector3(0.16, -0.12, -0.9).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
     // white beam exactly as wide as the hit zone (AIM_PAD on each side), so what you see is what hits
-    this.tracer(muzzle, p, 0xffffff, AIM_PAD, 0.38);
+    // glow as wide as the hit zone; starts a few metres out so it doesn't blot out the view right in front of the gun
+    { const len = muzzle.distanceTo(p); if (len > 4) this.tracer(muzzle.clone().lerp(p, 3.5 / len), p, 0xffffff, AIM_PAD, 0.5, 170); }
+    this.tracer(muzzle, p, 0xffffff, 0.022, 1, 170);       // bright core so it reads against the sky
     this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xb8ad98, 0.3);
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
@@ -400,7 +402,7 @@ export class Renderer {
     const { p: hit, n } = this.impact(o, d);
     const v = this.players.get(p.id);
     const from = new THREE.Vector3(0.12, 1.26, -0.88).applyEuler(new THREE.Euler(0, p.yaw, 0)).add(new THREE.Vector3(p.x, p.y, p.z));
-    this.tracer(from, hit, 0xffb080);
+    this.tracer(from, hit, 0xffb080, 0.02, 1, 130);
     this.sparksAt(hit, n, 5); this.decalAt(hit, n);
     if (v) { v.flash.visible = true; v.flash.material.rotation = Math.random() * 6; v.flashT = 50; }
   }
@@ -436,7 +438,7 @@ export class Renderer {
     for (const t of this.tracerPool) {
       if (t.life <= 0) continue;
       t.life -= frameMs;
-      (t.line.material as THREE.MeshBasicMaterial).opacity = Math.max(0, t.life / t.max) * (t.line.userData.alpha ?? 0.85);
+      (t.line.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0, t.life / t.max) / 0.6) * (t.line.userData.alpha ?? 0.85);
       if (t.life <= 0) t.line.visible = false;
     }
     for (const pf of this.puffs) {
