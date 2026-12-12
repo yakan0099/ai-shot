@@ -1,9 +1,9 @@
-import { BODY_TOP, EYE_HEIGHT } from '../shared/constants';
+import { BODY_TOP, EYE_HEIGHT, HEAD_HALF } from '../shared/constants';
 import { raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 
 /**
- * Fire-held aim assist: while shooting, pull the crosshair toward the enemy closest to it (in angle),
+ * Fire-held aim assist: while shooting, pull the crosshair toward the HEAD of the enemy closest to it (in angle),
  * if that enemy is visible and inside a small cone. It only changes the player's own yaw/pitch input,
  * so the server judges exactly what the client aimed at. Same rules for every human player.
  */
@@ -18,7 +18,7 @@ export class AimAssist {
     let best: { id: number; dy: number; dp: number; ang: number } | null = null;
     for (const r of enemies) {
       if (!r.alive) continue;
-      const tx = r.x - ex, ty = r.y + BODY_TOP * 0.75 - ey, tz = r.z - ez;
+      const tx = r.x - ex, ty = r.y + BODY_TOP + HEAD_HALF - ey, tz = r.z - ez;
       const dist = Math.hypot(tx, ty, tz); if (dist < 0.5 || dist > 80) continue;
       const wantYaw = Math.atan2(-tx, -tz), wantPitch = Math.atan2(ty, Math.hypot(tx, tz));
       let dy = wantYaw - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));

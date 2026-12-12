@@ -16,7 +16,7 @@ for (let trial = 0; trial < 40 && out.length < 6; trial++) {
   if (!r) continue;
   await p.evaluate((r) => { const a = window.__aishot; a.input.yaw = r.yaw0 + 0.087; a.input.pitch = r.pitch0; a.assist.reset(); }, r);
   await p.mouse.move(480, 270); await p.mouse.down(); await p.waitForTimeout(200);
-  const after = await p.evaluate((r) => { const a = window.__aishot, me = a.net.pred, t = a.net.remotes().find(q => q.id === r.id); const d = Math.atan2(-(t.x - me.x), -(t.z - me.z)) - a.input.yaw; return (Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI).toFixed(2); }, r);
+  const after = await p.evaluate((r) => { const a = window.__aishot, me = a.net.pred, t = a.net.remotes().find(q => q.id === r.id); const d = Math.atan2(-(t.x - me.x), -(t.z - me.z)) - a.input.yaw; const dist = Math.hypot(t.x - me.x, t.z - me.z); const aimY = me.y + 1.6 + Math.tan(a.input.pitch) * dist; return { yawErrDeg: (Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI).toFixed(2), aimHeightAboveFeet: (aimY - t.y).toFixed(2), dist: dist.toFixed(1) }; }, r);
   await p.mouse.up(); out.push(['5.0', after]);
 }
 console.log('locked trials [deg before, after 200ms]:', JSON.stringify(out));
