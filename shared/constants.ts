@@ -21,7 +21,7 @@ export const FIRE_INTERVAL_TICKS = 6; // 600 RPM
 export const BODY_DMG = 25;
 export const HEAD_DMG = 100; // headshot always kills (MAX_HEALTH)
 export const MAX_HEALTH = 100;
-export const RESPAWN_TICKS = 120;
+export const RESPAWN_TICKS = 180; // 3s: room for the death sequence
 export const MAX_REWIND_TICKS = 30; // 500ms
 export const WEAPON_RANGE = 200;
 /** extra hitbox margin for human shooters (aim forgiveness; no recoil/spread exists) */
@@ -33,3 +33,6 @@ export const ROUND_END_TICKS = 480; // 8s intermission (kill-cam ~5s + result)
 export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32, RELOAD: 64 } as const;
 export const MAG_SIZE = 30;
 export const RELOAD_TICKS = 96; // 1.6s
+
+/** horizontal push (m/s) given to a player who is hit, along the bullet direction: a small stagger, about 13cm on the ground */
+export const KNOCKBACK = 1.2;

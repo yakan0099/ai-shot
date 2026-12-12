@@ -9,7 +9,7 @@ import { InputState } from './input';
 import { Renderer } from './render';
 import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
-import { initAudio, sfxEmpty, sfxHit, sfxHeadshotKill, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
+import { initAudio, sfxEmpty, sfxHit, sfxDeath, sfxHeadshotKill, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -103,14 +103,24 @@ async function start(mode: 'local' | 'online') {
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
       if (e.a === net.id) { if (e.c) headshotFx(e.b); else sfxKill(); streak++; killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
-      if (e.b === net.id) { streak = 0; $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
+      if (e.b === net.id) { streak = 0; if (!killcam) startDeath(); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
     }
   };
   let streak = 0; let lastScoreKey = '';
+  // ---- own death sequence: slow motion, colour drains, camera lifts out of the body, big title ----
+  let death: { t: number; x: number; y: number; z: number; yaw: number } | null = null;
+  const canvasEl = document.querySelector('canvas') as HTMLCanvasElement;
+  const startDeath = () => {
+    const p = net.pred; death = { t: 0, x: p.x, y: p.y, z: p.z, yaw: input.yaw };
+    canvasEl.classList.add('dying'); document.body.classList.add('dying'); const d = $('dead'); d.classList.remove('go'); void d.offsetWidth; d.classList.add('go');
+    sfxDeath();
+  };
+  const endDeath = () => { death = null; canvasEl.classList.remove('dying'); document.body.classList.remove('dying'); canvasEl.style.setProperty('--gs', '0'); $('dead').classList.remove('go'); };
   // ---- kill-cam of the round-deciding kill ----
   let killcam: KillCam | null = null;
   const endKillcam = () => { killcam = null; r.zoom = 0; document.body.classList.remove('killcam'); $('kc').style.display = 'none'; };
   net.onRoundEnd = (k, tick) => {
+    endDeath();
     const kt = net.roster.get(k.a)?.team ?? 0;
     killcam = new KillCam(net.replayBuf, k.a, k.b, tick, !!k.c, {
       shot: (v, isKiller) => {
@@ -271,9 +281,33 @@ async function start(mode: 'local' | 'online') {
       r.view.speed = Math.hypot(net.pred.vx, net.pred.vz); r.view.onGround = net.pred.onGround;
       r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
       r.setSleeves(true);
-      r.updatePlayers(remotes, net.myTeam, dt);
-      updateHurt(dt);
-      r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
+      if (death && alive) endDeath();
+      if (death) {
+        death.t += dt;
+        const T = death.t / 1000;
+        const slow = T < 1.3 ? 0.3 : Math.min(1, 0.3 + (T - 1.3) * 1.2); // slow motion, then back to normal
+        const gs = Math.min(1, T / 0.45); canvasEl.style.setProperty('--gs', gs.toFixed(3));
+        const self = { id: net.id, team: net.myTeam, x: death.x, y: death.y, z: death.z, yaw: death.yaw, pitch: 0, alive: false, health: 0 };
+        r.updatePlayers([...remotes, self], net.myTeam, dt * slow);
+        updateHurt(dt * slow);
+        // camera leaves the body: rises and pulls back while slowly circling it
+        const e = 1 - Math.pow(1 - Math.min(1, T / 1.6), 3);
+        const ang = death.yaw + T * 0.35, dist = 0.2 + e * 4.3, hgt = EYE_HEIGHT + e * 2.2;
+        const tgt = [death.x, death.y + 0.45, death.z];
+        let dir = [Math.sin(ang) * dist, hgt - 0.45, Math.cos(ang) * dist]; const len = Math.hypot(dir[0], dir[1], dir[2]);
+        const free = raycastMap(tgt, [dir[0] / len, dir[1] / len, dir[2] / len], len); // keep the camera out of walls
+        const k = Math.max(0.1, Math.min(len, free - 0.3)) / len;
+        const cam = { x: tgt[0] + dir[0] * k, y: tgt[1] + dir[1] * k, z: tgt[2] + dir[2] * k };
+        const lx = tgt[0] - cam.x, ly = tgt[1] - cam.y, lz = tgt[2] - cam.z;
+        const lookYaw = Math.atan2(-lx, -lz), lookPitch = Math.atan2(ly, Math.hypot(lx, lz));
+        const blend = Math.min(1, T / 0.5); // start from the first-person view
+        const dyw = Math.atan2(Math.sin(lookYaw - input.yaw), Math.cos(lookYaw - input.yaw));
+        r.render(dt * slow, cam, input.yaw + dyw * blend, input.pitch + (lookPitch - input.pitch) * blend, false);
+      } else {
+        r.updatePlayers(remotes, net.myTeam, dt);
+        updateHurt(dt);
+        r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
+      }
 
     }
     // hit-zone ring: exactly the on-screen size of the widened hit area (AIM_PAD) at the distance the crosshair points to

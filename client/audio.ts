@@ -83,3 +83,11 @@ export function sfxHeadshotKill() {
     u.rate = 1.2; u.pitch = 0.6; u.volume = 1; ss.speak(u);
   } catch { /* no speech support: sound effect only */ }
 }
+
+/** own death: heavy hit, falling drone and two slow heartbeats */
+export function sfxDeath() {
+  if (!ctx) return; const t = ctx.currentTime; const o = out(0);
+  noise(o, t, 0.25, 0.6, 'lowpass', 400); tone(o, t, 70, 30, 0.6, 0.8);
+  tone(o, t + 0.05, 220, 55, 1.6, 0.25, 'sawtooth');
+  for (const k of [0.75, 1.45]) { tone(o, t + k, 60, 40, 0.12, 0.7); tone(o, t + k + 0.16, 55, 38, 0.12, 0.5); }
+}

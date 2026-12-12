@@ -100,8 +100,20 @@ body.killcam #rl,body.killcam #rldone{display:none!important}
 #killnote{position:fixed;left:50%;top:63%;transform:translateX(-50%);font-size:22px;font-weight:800;opacity:0;pointer-events:none;z-index:7;text-shadow:0 2px 6px #000;white-space:nowrap}
 #killnote.show{animation:kn 1.4s ease-out}#killnote.head{color:#ff6b61}#killnote.streak{color:#ffd23f;font-size:28px}
 @keyframes kn{0%{opacity:0;transform:translateX(-50%) scale(1.5)}10%{opacity:1;transform:translateX(-50%) scale(1)}75%{opacity:1}100%{opacity:0}}
-#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(circle,rgba(60,0,0,.15),rgba(60,0,0,.55));font-size:30px;font-weight:800;z-index:8;pointer-events:none}
-#dead .s{font-size:15px;font-weight:400;margin-top:8px;opacity:.85}
+#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 30%,rgba(0,0,0,.65) 100%);z-index:8;pointer-events:none}
+#dead .s{font-size:15px;font-weight:400;margin-top:8px;opacity:.85;text-shadow:0 2px 4px #000}
+#dead .eli{font:700 14px Rajdhani,sans-serif;letter-spacing:10px;color:#ddd;opacity:0;margin-bottom:2px;text-shadow:0 2px 4px #000}
+#dead .big{font:400 92px "Black Han Sans",sans-serif;color:#fff;letter-spacing:14px;line-height:1;opacity:0;text-shadow:0 0 24px rgba(255,30,30,.85),0 4px 0 #000,0 8px 18px rgba(0,0,0,.8)}
+#dead .slash{height:5px;width:0;background:linear-gradient(90deg,transparent,#ff2d2d 20%,#ff2d2d 80%,transparent);margin:10px 0 6px;box-shadow:0 0 14px #ff2d2d}
+#dead.go .big{animation:dbig .55s cubic-bezier(.2,1.4,.4,1) .35s forwards}
+#dead.go .eli{animation:deli .5s ease-out .55s forwards}
+#dead.go .slash{animation:dsl .45s ease-out .5s forwards}
+#dead.go .s{opacity:0;animation:deli .5s ease-out .8s forwards}
+@keyframes dbig{0%{opacity:0;transform:scale(3);filter:blur(6px)}60%{opacity:1;transform:scale(.94);filter:blur(0)}100%{opacity:1;transform:scale(1)}}
+@keyframes deli{to{opacity:.9}}
+@keyframes dsl{to{width:min(520px,80vw)}}
+body.dying #cross,body.dying #hz,body.dying .arc,body.dying #hitmark,body.dying #scope{display:none!important}
+canvas.dying{filter:grayscale(var(--gs,0)) contrast(calc(1 + var(--gs,0) * .2)) brightness(calc(1 - var(--gs,0) * .12))}
 #board{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(10,14,20,.88);padding:14px 20px;border-radius:12px;display:none;z-index:9;min-width:300px}
 #board td,#board th{padding:5px 14px;text-align:left}#board th{font-size:12px;opacity:.6}
 #status{color:#ffb4ac;font-size:13px;margin-top:10px}
@@ -159,7 +171,7 @@ body.touch #feed{font-size:11px;top:auto;bottom:calc(260px + env(safe-area-inset
   <div id="stats"></div><div id="feed"></div><div id="killnote"></div><div id="skull"><svg viewBox="0 0 64 64"><path fill="#fff" d="M32 4C17 4 7 14 7 28c0 8 4 13 8 16v8c0 2 2 4 4 4h4v-5h4v5h10v-5h4v5h4c2 0 4-2 4-4v-8c4-3 8-8 8-16C57 14 47 4 32 4z"/><circle cx="21" cy="29" r="7" fill="#c3121b"/><circle cx="43" cy="29" r="7" fill="#c3121b"/><path fill="#c3121b" d="M32 36l-5 8h10z"/></svg><b>HEADSHOT!</b></div>
   <div id="hpbox"><div id="hp" class="num">100</div><div id="hpbarw"><div id="hpbar"></div></div><div id="kd"></div></div>
   <div id="ammobox"><div id="ammo" class="num">30</div><div id="rbw"><div id="reloadbar"></div></div></div>
-  <div id="dead"><div>사망</div><div class="s" id="killer"></div><div class="s">리스폰까지 <span id="respawn" class="num"></span>초</div></div>
+  <div id="dead"><div class="eli">ELIMINATED</div><div class="big">전사</div><div class="slash"></div><div class="s" id="killer"></div><div class="s">리스폰까지 <span id="respawn" class="num"></span>초</div></div>
   <div id="board"></div><div id="score"></div><div id="banner"></div>
   <div id="touch"></div><div id="joy"><div id="knob"></div></div>
   <div id="fire">사격</div><div id="jump">점프</div><div id="reload">R</div><div id="scopebtn">스코프</div><button id="boardbtn">점수</button>

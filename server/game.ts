@@ -1,5 +1,5 @@
 import {
-  TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD,
+  TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   BODY_DMG, BTN, HEAD_DMG, MAX_HEALTH, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { TEAM_SPAWNS } from '../shared/map';
@@ -199,6 +199,8 @@ export class Game {
     if (v.protect > 0 || this.winner) return; // spawn protection / intermission (ends early when the player fires)
     const dmg = best.head ? HEAD_DMG : BODY_DMG;
     v.health = Math.max(0, v.health - dmg);
+    // small push back along the shot (server-authoritative; the victim's client gets it via normal reconciliation)
+    { const h = Math.hypot(d[0], d[2]) || 1, nx = d[0] / h, nz = d[2] / h; const kb = v.state.onGround ? KNOCKBACK : KNOCKBACK * 0.3; const add = Math.max(0, kb - Math.max(0, v.state.vx * nx + v.state.vz * nz)); v.state.vx += nx * add; v.state.vz += nz * add; } // never stacks beyond one push
     this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: best.head ? 1 : 0 });
     this.onShot?.(p.id, v.id, best.head, this.tick - vt);
     if (v.health <= 0) {
