@@ -28,4 +28,6 @@ export const TEAM_SIZE = 5;
 export const SCORE_TO_WIN = 30; // team kills
 export const ROUND_END_TICKS = 300; // 5s intermission
 
-export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32 } as const;
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32, RELOAD: 64 } as const;
+export const MAG_SIZE = 30;
+export const RELOAD_TICKS = 96; // 1.6s

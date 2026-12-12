@@ -221,7 +221,7 @@ export class Game {
       const buf = encodeSnapshot({
         score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
-        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, health: p.health, alive: p.alive, respawn: Math.max(0, p.respawn) },
+        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, health: p.health, alive: p.alive, respawn: Math.max(0, p.respawn) },
         players, events,
       });
       this.stats.bytesOut += buf.byteLength; this.stats.snapshotsOut++;

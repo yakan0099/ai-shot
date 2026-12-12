@@ -15,6 +15,7 @@ async function run(label, ctxOpts, mode) {
   if (!ctxOpts.hasTouch) { await page.keyboard.down('KeyW'); await page.mouse.move(400, 300); await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.up(); await page.keyboard.up('KeyW'); }
   else { await page.touchscreen.tap(ctxOpts.viewport.width - 70, ctxOpts.viewport.height - 130); }
   await page.waitForTimeout(6000);
+  const ri = await page.evaluate(() => { const i = window.__aishot.r.renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }); console.log(label, 'render', JSON.stringify(ri));
   const info = await page.evaluate(() => { const a = window.__aishot; return { stats: document.getElementById('stats').textContent, id: a.net.id, players: a.net.latestPlayers.length, corr: a.net.stats.corrections, stall: a.net.stats.stallFrames, frames: a.net.stats.frames, pos: [a.net.pred.x.toFixed(1), a.net.pred.z.toFixed(1)], touch: document.body.classList.contains('touch') }; });
   await page.screenshot({ path: `${out}/shot-${label}.png` });
   console.log(label, JSON.stringify(info), 'errors:', errors.length ? errors : 'none');

@@ -1,4 +1,4 @@
-import { EYE_HEIGHT, SCORE_TO_WIN, TICK_MS } from '../shared/constants';
+import { BTN, EYE_HEIGHT, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS } from '../shared/constants';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { EV_HIT, EV_KILL } from '../shared/protocol';
 import { Game } from '../server/game';
@@ -6,6 +6,7 @@ import { ClientNet, Transport } from './net';
 import { LinkSim, LinkParams } from './linksim';
 import { InputState } from './input';
 import { Renderer } from './render';
+import { initAudio, sfxEmpty, sfxHit, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -17,33 +18,6 @@ const PRESETS: Record<string, LinkParams> = {
   '120': { latencyMs: 60, jitterMs: 25, lossPct: 1 },
   '200': { latencyMs: 100, jitterMs: 40, lossPct: 2 },
 };
-
-// ---------- audio ----------
-let actx: AudioContext | null = null;
-let noise: AudioBuffer | null = null;
-function audio() {
-  if (!actx) {
-    try {
-      actx = new AudioContext();
-      noise = actx.createBuffer(1, actx.sampleRate * 0.12, actx.sampleRate);
-      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-    } catch { /* no audio */ }
-  }
-  return actx;
-}
-function playShot(vol = 0.35) {
-  const a = audio(); if (!a || !noise) return;
-  const s = a.createBufferSource(); s.buffer = noise;
-  const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200;
-  const g = a.createGain(); g.gain.value = vol;
-  s.connect(f).connect(g).connect(a.destination); s.start();
-}
-function playBlip(freq: number, vol = 0.2) {
-  const a = audio(); if (!a) return;
-  const o = a.createOscillator(); o.frequency.value = freq; o.type = 'square';
-  const g = a.createGain(); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.08);
-  o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.09);
-}
 
 // ---------- transports ----------
 function localTransport(params: LinkParams) {
@@ -82,11 +56,11 @@ function wsTransport(url: string): Promise<Transport> {
 async function start(mode: 'local' | 'online') {
   const name = ($('name') as HTMLInputElement).value.trim() || '플레이어';
   localStorage.setItem('aishot.name', name);
-  audio()?.resume();
+  initAudio();
   $('menu').style.display = 'none';
   $('hud').style.display = 'block';
   const canvas = $('c') as HTMLCanvasElement;
-  const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), touchLayer: $('touch') });
+  const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), reloadBtn: $('reload'), touchLayer: $('touch') });
   if (input.isTouch) document.body.classList.add('touch');
   const r = new Renderer(canvas, input.isTouch);
   const onResize = () => r.resize(innerWidth, innerHeight);
@@ -105,27 +79,53 @@ async function start(mode: 'local' | 'online') {
 
   const nameOf = (id: number) => id === net.id ? '나' : (net.roster.get(id)?.name ?? `#${id}`);
   const feed = $('feed');
+  const killNote = (text: string, cls: string) => {
+    const k = $('killnote'); k.textContent = text; k.className = 'show ' + cls; void k.offsetWidth;
+    clearTimeout((k as any)._t); (k as any)._t = setTimeout(() => (k.className = ''), 1400);
+  };
   net.onEvent = (e) => {
     if (e.type === EV_HIT) {
-      if (e.a === net.id) { const hm = $('hitmark'); hm.className = e.c ? 'show head' : 'show'; void hm.offsetWidth; playBlip(e.c ? 1400 : 900, 0.12); setTimeout(() => (hm.className = ''), 120); }
-      if (e.b === net.id) { const v = $('dmg'); v.style.opacity = '0.55'; setTimeout(() => (v.style.opacity = '0'), 150); }
+      if (e.a === net.id) {
+        const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show';
+        sfxHit(!!e.c);
+      }
+      r.hitPuff(e.b, !!e.c);
+      if (e.b === net.id) {
+        const v = $('dmg'); v.style.opacity = '0.6'; setTimeout(() => (v.style.opacity = '0'), 180);
+        sfxHurt();
+        const att = remotesNow.get(e.a);
+        if (att) { // damage direction indicator
+          const me = net.pred; const ang = Math.atan2(-(att.x - me.x), -(att.z - me.z)) - input.yaw;
+          const ind = $('dmgdir'); ind.style.transform = `translate(-50%,-50%) rotate(${-ang}rad)`; ind.className = ''; void ind.offsetWidth; ind.className = 'show';
+        }
+      }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
       const tc = (id: number) => (net.roster.get(id)?.team ?? 0) === 0 ? 'r' : 'b';
-      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> ${e.c ? '◎' : '→'} <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
-      if (e.a === net.id) div.className = 'mine';
-      feed.prepend(div); setTimeout(() => div.remove(), 5000);
+      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '헤드샷' : '처치'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
+      if (e.a === net.id || e.b === net.id) div.className = 'mine';
+      feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
+      if (e.a === net.id) { sfxKill(); streak++; killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
+      if (e.b === net.id) { streak = 0; $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
     }
   };
-  net.onRespawn = (yaw) => { input.yaw = yaw; input.pitch = 0; };
+  let streak = 0;
   let remotesNow = new Map<number, any>();
-  net.onRemoteFire = (id) => { const p = remotesNow.get(id); if (p) { r.remoteShot(p); playShot(0.12); } };
+  net.onRemoteFire = (id) => {
+    const p = remotesNow.get(id); if (!p) return;
+    r.remoteShot(p);
+    const me = net.pred, dx = p.x - me.x, dz = p.z - me.z;
+    const rel = Math.atan2(-dx, -dz) - input.yaw;
+    sfxShot(Math.hypot(dx, dz), -Math.sin(rel));
+  };
+  let lastReload = 0, stepAcc = 0, wasEmptyClick = 0;
 
   let acc = 0, last = performance.now();
   let fpsFrames = 0, fpsT = last, fps = 0, frameAvg = 16;
   let hudT = 0, lowT = 0, highT = 0;
 
+  const alive0 = () => net.self?.alive !== false;
   const frame = () => {
     requestAnimationFrame(frame);
     const now = performance.now();
@@ -143,20 +143,32 @@ async function start(mode: 'local' | 'online') {
       const fired = net.tickInput(input.buttons(), input.yaw, input.pitch);
       if (fired) {
         r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
-        playShot();
+        sfxShot(0, 0.15);
+        const c = $('cross'); c.classList.add('fire'); clearTimeout((c as any)._t); (c as any)._t = setTimeout(() => c.classList.remove('fire'), 90);
       }
+      const rl = net.pred.reload;
+      if (rl === RELOAD_TICKS - 1 && lastReload !== rl) sfxReload();
+      if (rl === 0 && net.pred.ammo === 0 && (input.buttons() & BTN.FIRE) && performance.now() - wasEmptyClick > 300) { sfxEmpty(); wasEmptyClick = performance.now(); }
+      lastReload = rl;
+      // footsteps
+      const hs = Math.hypot(net.pred.vx, net.pred.vz);
+      if (net.pred.onGround && hs > 2 && alive0()) { stepAcc += hs * TICK_MS / 1000; if (stepAcc > 2.3) { stepAcc = 0; sfxStep(); } }
     }
     if (acc > TICK_MS * 6) acc = 0;
     const alive = net.self?.alive !== false;
     const p = net.selfRenderPos(acc / TICK_MS);
-    r.updatePlayers(remotes, net.myTeam);
+    r.view.speed = Math.hypot(net.pred.vx, net.pred.vz); r.view.onGround = net.pred.onGround;
+    r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
+    r.setTeam(net.myTeam);
+    r.updatePlayers(remotes, net.myTeam, dt);
     r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
 
     // fps + dynamic resolution
     fpsFrames++; frameAvg += (dt - frameAvg) * 0.05;
     if (now - fpsT >= 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
     if (frameAvg > 19) { lowT += dt; highT = 0; } else if (frameAvg < 12) { highT += dt; lowT = 0; } else { lowT = highT = 0; }
-    if (lowT > 2000 && r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.2)); onResize(); lowT = 0; }
+    if (lowT > 1500 && r.shadows) { r.disableShadows(); lowT = 0; } // drop shadows first, then resolution
+    else if (lowT > 2000 && r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.2)); onResize(); lowT = 0; }
     if (highT > 5000 && r.pixelRatio < Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2)) { r.setPixelRatio(r.pixelRatio + 0.1); onResize(); highT = 0; }
 
     hudT += dt;
@@ -164,13 +176,18 @@ async function start(mode: 'local' | 'online') {
       hudT = 0;
       const s = net.self;
       $('hp').textContent = s ? String(s.health) : '-';
+      const pr = net.pred;
+      $('ammo').innerHTML = pr.reload > 0 ? `<small>재장전</small>` : `${pr.ammo}<small> / ${MAG_SIZE}</small>`;
+      ($('ammo') as HTMLElement).className = pr.ammo <= 5 && pr.reload === 0 ? 'low' : '';
+      ($('reloadbar') as HTMLElement).style.width = pr.reload > 0 ? `${100 * (1 - pr.reload / RELOAD_TICKS)}%` : '0';
+      ($('hpbar') as HTMLElement).style.background = s && s.health <= 30 ? '#ff453a' : '#4cd964';
       ($('hpbar') as HTMLElement).style.width = (s ? s.health : 100) + '%';
       const sc = net.scores.get(net.id);
       $('kd').textContent = sc ? `${sc.kills} 킬 / ${sc.deaths} 데스` : '';
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
       const mine = net.myTeam;
-      $('score').innerHTML = `<span class="r${mine === 0 ? ' me' : ''}">레드 ${net.score[0]}</span> : <span class="b${mine === 1 ? ' me' : ''}">${net.score[1]} 블루</span><div class="goal">먼저 ${SCORE_TO_WIN}킬</div>`;
-      if (net.winner) { $('banner').style.display = 'flex'; $('banner').textContent = (net.winner - 1 === mine ? '승리! ' : '패배 ') + `(${net.score[0]} : ${net.score[1]}) · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드`; }
+      $('score').innerHTML = `<div class="t r num${mine === 0 ? ' me' : ''}">${net.score[0]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 선승</b><span>${mine === 0 ? '내 팀 레드' : '내 팀 블루'}</span></div><div class="t b num${mine === 1 ? ' me' : ''}">${net.score[1]}</div>`;
+      if (net.winner) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">${net.score[0]} : ${net.score[1]} · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
       else $('banner').style.display = 'none';
       if (s && !s.alive) $('respawn').textContent = (s.respawn / 60).toFixed(1);
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;

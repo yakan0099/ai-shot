@@ -29,9 +29,10 @@ const anyGame = () => [...rooms][0];
 const server = http.createServer((req, res) => {
   if (req.url === '/health') { const game = anyGame(); const t = (game?.stats.tickMs ?? []).slice(-3600).sort((a, b) => a - b); res.end(JSON.stringify({ ok: true, rooms: rooms.size, humans: [...rooms].reduce((n, g) => n + g.humanCount(), 0), tick: game?.tick ?? 0, players: game?.players.size ?? 0, tickP99: t[Math.floor(t.length * 0.99)] ?? 0, tickMax: t[t.length - 1] ?? 0, uptimeTicksVsWall: game ? game.tick / ((performance.now() - startedAt) / TICK_MS) : 0 })); return; }
   if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
-  const file = req.url === '/' || !req.url ? 'index.html' : path.normalize(req.url.split('?')[0]).replace(/^([/\\])+/, '');
+  const pathname = (req.url ?? '/').split('?')[0];
+  const file = pathname === '/' ? 'index.html' : path.normalize(pathname).replace(/^([/\\])+/, '');
   const full = path.join(dir, file);
-  if (!full.startsWith(dir) || !fs.existsSync(full)) { res.writeHead(404); res.end(); return; }
+  if (!full.startsWith(dir + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) { res.writeHead(404); res.end(); return; }
   let body: Buffer | string = fs.readFileSync(full);
   if (file === 'index.html') body = body.toString().replace('<!--ONLINE-->', '<script>window.AI_SHOT_ONLINE=true</script>');
   res.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8', 'cache-control': 'no-cache' });

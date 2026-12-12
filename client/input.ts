@@ -3,13 +3,13 @@ import { BTN } from '../shared/constants';
 export class InputState {
   yaw = 0; pitch = 0;
   keys = new Set<string>();
-  mouseFire = false; touchFire = false; touchJump = false;
+  mouseFire = false; touchFire = false; touchJump = false; touchReload = false;
   joyX = 0; joyY = 0; // -1..1
   sens = 0.0022; touchSens = 0.0055;
   locked = false; isTouch = false;
   private dragLook = false;
 
-  constructor(private el: HTMLElement, private ui: { joyBase: HTMLElement; joyKnob: HTMLElement; fireBtn: HTMLElement; jumpBtn: HTMLElement; touchLayer: HTMLElement }) {
+  constructor(private el: HTMLElement, private ui: { joyBase: HTMLElement; joyKnob: HTMLElement; fireBtn: HTMLElement; jumpBtn: HTMLElement; reloadBtn: HTMLElement; touchLayer: HTMLElement }) {
     this.isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     const saved = Number(localStorage.getItem('aishot.sens'));
     if (saved > 0) this.sens = saved;
@@ -44,8 +44,8 @@ export class InputState {
   }
 
   private setupTouch() {
-    const { joyBase, joyKnob, fireBtn, jumpBtn, touchLayer } = this.ui;
-    type T = { kind: 'joy' | 'look' | 'fire' | 'jump'; x: number; y: number; ox: number; oy: number };
+    const { joyBase, joyKnob, fireBtn, jumpBtn, reloadBtn, touchLayer } = this.ui;
+    type T = { kind: 'joy' | 'look' | 'fire' | 'jump' | 'reload'; x: number; y: number; ox: number; oy: number };
     const active = new Map<number, T>();
     const R = 55;
     const start = (e: PointerEvent) => {
@@ -56,6 +56,7 @@ export class InputState {
       let kind: T['kind'];
       if (tgt === fireBtn || fireBtn.contains(tgt)) { kind = 'fire'; this.touchFire = true; fireBtn.classList.add('on'); }
       else if (tgt === jumpBtn || jumpBtn.contains(tgt)) { kind = 'jump'; this.touchJump = true; jumpBtn.classList.add('on'); }
+      else if (tgt === reloadBtn || reloadBtn.contains(tgt)) { kind = 'reload'; this.touchReload = true; reloadBtn.classList.add('on'); }
       else if (e.clientX < innerWidth * 0.4) {
         kind = 'joy';
         joyBase.style.display = 'block'; joyBase.style.left = e.clientX + 'px'; joyBase.style.top = e.clientY + 'px';
@@ -87,8 +88,9 @@ export class InputState {
       if (t.kind === 'joy') { this.joyX = this.joyY = 0; joyBase.style.display = 'none'; }
       if (t.kind === 'fire') { this.touchFire = false; fireBtn.classList.remove('on'); }
       if (t.kind === 'jump') { this.touchJump = false; jumpBtn.classList.remove('on'); }
+      if (t.kind === 'reload') { this.touchReload = false; reloadBtn.classList.remove('on'); }
     };
-    for (const el of [touchLayer, fireBtn, jumpBtn]) {
+    for (const el of [touchLayer, fireBtn, jumpBtn, reloadBtn]) {
       el.addEventListener('pointerdown', start, { passive: false });
       el.addEventListener('pointermove', move, { passive: false });
       el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
@@ -103,6 +105,7 @@ export class InputState {
     if (k.has('KeyD') || this.joyX > 0.35) b |= BTN.RIGHT;
     if (k.has('Space') || this.touchJump) b |= BTN.JUMP;
     if (this.mouseFire || this.touchFire || k.has('KeyF')) b |= BTN.FIRE;
+    if (k.has('KeyR') || this.touchReload) b |= BTN.RELOAD;
     return b;
   }
 

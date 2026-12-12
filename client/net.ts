@@ -101,7 +101,7 @@ export class ClientNet {
     const old = copyState(this.pred);
     const st = this.pred;
     st.x = s.self.x; st.y = s.self.y; st.z = s.self.z; st.vx = s.self.vx; st.vy = s.self.vy; st.vz = s.self.vz;
-    st.onGround = s.self.onGround; st.fireCd = s.self.fireCd;
+    st.onGround = s.self.onGround; st.fireCd = s.self.fireCd; st.ammo = s.self.ammo; st.reload = s.self.reload;
     if (s.self.alive) for (const i of this.pending) stepPlayer(st, i);
     const respawned = s.self.alive && !this.wasAlive;
     const ex = old.x - st.x, ey = old.y - st.y, ez = old.z - st.z;

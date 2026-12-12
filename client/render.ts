@@ -1,143 +1,368 @@
 import * as THREE from 'three';
-import { BODY_TOP, EYE_HEIGHT, HEAD_HALF, PLAYER_HALF_W, WEAPON_RANGE } from '../shared/constants';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EYE_HEIGHT, WEAPON_RANGE } from '../shared/constants';
 import { MAP_BOXES } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
+import { concreteTex, crateTex, flashTex, groundTex, metalTex, radialTex } from './textures';
 
+const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
+const TEAM_DARK = [0x5a1712, 0x14305c];
 
-interface Tracer { line: THREE.Line; life: number; }
+interface Tracer { line: THREE.Mesh; life: number; max: number; }
+interface PView { g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; }
+
+/** Box with UVs scaled to world size so textures keep a constant density. */
+function worldBox(w: number, h: number, d: number, density = 0.5) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  // faces order: +x,-x,+y,-y,+z,-z ; 4 verts each
+  const dims: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
+    const i = f * 4 + v; uv.setXY(i, uv.getX(i) * dims[f][0] * density, uv.getY(i) * dims[f][1] * density);
+  }
+  return geo;
+}
 
 export class Renderer {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
-  private players = new Map<number, THREE.Group>();
+  private vmScene = new THREE.Scene();
+  private vmCamera: THREE.PerspectiveCamera;
+  private players = new Map<number, PView>();
   private tracers: Tracer[] = [];
-  private gun: THREE.Group;
-  private flash: THREE.Mesh;
+  private gun = new THREE.Group();
+  private gunRoot = new THREE.Group();
+  private sleeves: THREE.MeshLambertMaterial;
+  private vmFlash: THREE.Sprite;
   private flashLife = 0;
-  private recoil = 0;
+  private muzzleLight: THREE.PointLight | null = null;
+  private recoil = 0; private recoilV = 0;
+  private bobT = 0; private swayX = 0; private swayY = 0; private lastYaw = 0; private lastPitch = 0;
+  private decals: THREE.Mesh[] = []; private decalIdx = 0;
+  private sparkGeo: THREE.BufferGeometry; private sparkPos: Float32Array; private sparkVel: Float32Array; private sparkLife: Float32Array; private sparkIdx = 0;
+  private puffs: { s: THREE.Sprite; life: number }[] = [];
+  private flashTexture = flashTex();
+  private puffTex = radialTex('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
+  private holeTex = radialTex('rgba(20,18,15,0.95)', 'rgba(20,18,15,0)');
   pixelRatio = 1;
+  shake = 0;
+  view = { speed: 0, onGround: true, reloadFrac: 0 };
 
-  constructor(canvas: HTMLCanvasElement, mobile: boolean) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
+  constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
     this.pixelRatio = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
-    this.renderer.setPixelRatio(this.pixelRatio);
-    this.camera = new THREE.PerspectiveCamera(mobile ? 80 : 90, 1, 0.05, 300);
+    r.setPixelRatio(this.pixelRatio);
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.autoClear = false; r.info.autoReset = false;
+    const noShadow = /noshadow/.test(location.search);
+    if (!mobile && !noShadow) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; }
+
+    this.camera = new THREE.PerspectiveCamera(mobile ? 80 : 90, 1, 0.05, 400);
     this.camera.rotation.order = 'YXZ';
-    this.scene.background = new THREE.Color(0x9fc6e8);
-    this.scene.fog = new THREE.Fog(0x9fc6e8, 40, 120);
-    this.scene.add(new THREE.HemisphereLight(0xdfefff, 0x6b5a48, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(20, 40, 10); this.scene.add(sun);
+    this.vmCamera = new THREE.PerspectiveCamera(65, 1, 0.01, 5);
 
-    // ground with grid texture (helps judging movement speed)
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d')!; g.fillStyle = '#7a8a6a'; g.fillRect(0, 0, 128, 128);
-    g.strokeStyle = '#6a7a5c'; g.lineWidth = 4; g.strokeRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(30, 30);
-    tex.anisotropy = 4; tex.colorSpace = THREE.SRGBColorSpace;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(62, 62), new THREE.MeshLambertMaterial({ map: tex }));
-    ground.rotation.x = -Math.PI / 2; this.scene.add(ground);
+    const fogColor = new THREE.Color(0xc9d6e0);
+    this.scene.fog = new THREE.Fog(fogColor, 55, 170);
+    this.scene.background = fogColor;
+    // sky dome gradient
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 12), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color(0x3f7fc8) }, hor: { value: new THREE.Color(0xe6dccb) } },
+      vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 hor; varying vec3 vp; void main(){ float h = clamp(vp.y*1.6,0.0,1.0); gl_FragColor = vec4(mix(hor, top, pow(h,0.7)),1.0); }',
+    }));
+    sky.renderOrder = -1; this.scene.add(sky);
 
-    const wallMat = new THREE.MeshLambertMaterial({ color: 0xb8b0a0 });
-    const crateMat = new THREE.MeshLambertMaterial({ color: 0xc28a4a });
+    this.scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5c5040, 1.25));
+    const sun = new THREE.DirectionalLight(0xfff0d6, 2.4);
+    sun.position.set(25, 45, 15);
+    if (!mobile) {
+      sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+      const sc = sun.shadow.camera; sc.left = -36; sc.right = 36; sc.top = 36; sc.bottom = -36; sc.near = 1; sc.far = 120;
+      sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+    }
+    this.scene.add(sun);
+
+    // ground
+    const gt = groundTex(); gt.repeat.set(62 / 8, 62 / 8);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(62, 62), new THREE.MeshLambertMaterial({ map: gt }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; this.scene.add(ground);
+    // outside terrain so the arena doesn't float
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x7d8a63 }));
+    outside.rotation.x = -Math.PI / 2; outside.position.y = -0.02; this.scene.add(outside);
+
+    const concrete = new THREE.MeshLambertMaterial({ map: concreteTex() });
+    const crate = new THREE.MeshLambertMaterial({ map: crateTex() });
+    const metal = new THREE.MeshLambertMaterial({ map: metalTex() });
+    const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
     for (const b of MAP_BOXES) {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), (w > 10 || d > 10) ? wallMat : crateMat);
-      m.position.set((b.max[0] + b.min[0]) / 2, (b.max[1] + b.min[1]) / 2, (b.max[2] + b.min[2]) / 2);
-      this.scene.add(m);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x3a3428 }));
-      edges.position.copy(m.position); this.scene.add(edges);
+      const big = w > 10 || d > 10, tower = h >= 3 && !big && w >= 4;
+      const isCrate = !big && !tower && h <= 2.3 && Math.max(w, d) <= 6;
+      const mat = big ? concrete : tower ? metal : isCrate ? crate : concrete;
+      const geo = worldBox(w, h, d, isCrate ? 1 / Math.max(1, Math.min(w, d, h)) : 0.25);
+      geo.translate((b.max[0] + b.min[0]) / 2, (b.max[1] + b.min[1]) / 2, (b.max[2] + b.min[2]) / 2);
+      if (!groups.has(mat)) groups.set(mat, []);
+      groups.get(mat)!.push(geo);
+    }
+    for (const [mat, geos] of groups) { // one draw call per material
+      const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = m.receiveShadow = true; this.scene.add(m);
     }
 
-    // view model
-    this.gun = new THREE.Group();
-    const gm = new THREE.MeshLambertMaterial({ color: 0x2a2e33 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.5), gm); body.position.set(0, 0, -0.1);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.07), gm); mag.position.set(0, -0.1, -0.05);
-    this.gun.add(body, mag);
-    this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffdd66 }));
-    this.flash.position.set(0, 0.01, -0.4); this.flash.visible = false; this.gun.add(this.flash);
-    this.gun.position.set(0.18, -0.17, -0.3);
-    this.camera.add(this.gun);
-    this.scene.add(this.camera);
+    // sparks
+    const N = 240;
+    this.sparkPos = new Float32Array(N * 3).fill(-999); this.sparkVel = new Float32Array(N * 3); this.sparkLife = new Float32Array(N);
+    this.sparkGeo = new THREE.BufferGeometry(); this.sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
+    const sparks = new THREE.Points(this.sparkGeo, new THREE.PointsMaterial({ color: 0xffc860, size: 0.035, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    sparks.frustumCulled = false; this.scene.add(sparks);
+    for (let i = 0; i < 48; i++) {
+      const dm = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.14), new THREE.MeshBasicMaterial({ map: this.holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+      dm.visible = false; this.scene.add(dm); this.decals.push(dm);
+    }
+    if (!mobile) { this.muzzleLight = new THREE.PointLight(0xffb050, 0, 8, 2); this.scene.add(this.muzzleLight); }
+
+    // ---- view model (rendered in its own pass so it never clips into walls) ----
+    this.vmScene.add(new THREE.HemisphereLight(0xdfefff, 0x403830, 1.6));
+    const vl = new THREE.DirectionalLight(0xfff0d6, 1.8); vl.position.set(1, 2, 1); this.vmScene.add(vl);
+    const dark = new THREE.MeshLambertMaterial({ color: 0x23262b });
+    const mid = new THREE.MeshLambertMaterial({ color: 0x3a3f46 });
+    const tan = new THREE.MeshLambertMaterial({ color: 0x7a6a4f });
+    const part = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); this.gun.add(o); return o; };
+    part(0.06, 0.08, 0.36, dark, 0, 0, -0.02);           // receiver
+    part(0.055, 0.06, 0.2, tan, 0, -0.005, -0.28);       // handguard
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.2, 8), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.005, -0.46); this.gun.add(barrel);
+    part(0.03, 0.03, 0.05, dark, 0, 0.005, -0.57);       // muzzle brake
+    part(0.045, 0.13, 0.07, mid, 0, -0.1, -0.06).rotation.x = 0.15; // magazine
+    part(0.04, 0.1, 0.05, dark, 0, -0.08, 0.1).rotation.x = -0.3;   // grip
+    part(0.05, 0.07, 0.2, tan, 0, -0.01, 0.24);          // stock
+    part(0.03, 0.035, 0.09, dark, 0, 0.06, -0.02);       // sight body
+    part(0.036, 0.008, 0.012, new THREE.MeshBasicMaterial({ color: 0xff3b30 }), 0, 0.08, -0.06); // sight dot
+    this.sleeves = new THREE.MeshLambertMaterial({ color: TEAM_COLOR[0] });
+    const skin = new THREE.MeshLambertMaterial({ color: 0xd9a47e });
+    const glove = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
+    part(0.06, 0.06, 0.07, glove, 0.0, -0.06, 0.08);     // right hand on grip
+    part(0.06, 0.06, 0.16, this.sleeves, 0.03, -0.09, 0.2).rotation.y = -0.2;
+    part(0.06, 0.055, 0.08, glove, -0.02, -0.04, -0.3);  // left hand on handguard
+    part(0.06, 0.06, 0.18, this.sleeves, -0.07, -0.07, -0.2).rotation.y = 0.55;
+    void skin;
+    this.vmFlash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTexture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    this.vmFlash.position.set(0, 0.005, -0.66); this.vmFlash.scale.set(0.22, 0.22, 1); this.vmFlash.visible = false; this.gun.add(this.vmFlash);
+    this.gunRoot.add(this.gun);
+    this.gunRoot.position.set(0.2, -0.19, -0.42); this.gunRoot.scale.setScalar(0.85);
+    this.vmScene.add(this.gunRoot);
   }
+
+  get shadows() { return this.renderer.shadowMap.enabled; }
+  /** quality fallback for slow GPUs */
+  disableShadows() {
+    this.renderer.shadowMap.enabled = false;
+    this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+  }
+
+  setTeam(team: number) { this.sleeves.color.setHex(TEAM_COLOR[team]); }
 
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.camera.aspect = this.vmCamera.aspect = w / h;
+    this.camera.updateProjectionMatrix(); this.vmCamera.updateProjectionMatrix();
   }
   setPixelRatio(r: number) { this.pixelRatio = r; this.renderer.setPixelRatio(r); }
 
-  private playerMesh(id: number, team: number, mate: boolean) {
-    let g = this.players.get(id);
-    if (g && g.userData.team === team) return g;
-    if (g) { this.scene.remove(g); this.players.delete(id); }
-    g = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: team === 0 ? 0xd8443a : 0x3a78d8 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(PLAYER_HALF_W * 2, BODY_TOP, PLAYER_HALF_W * 2), mat);
-    body.position.y = BODY_TOP / 2;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(HEAD_HALF * 2, HEAD_HALF * 2, HEAD_HALF * 2), new THREE.MeshLambertMaterial({ color: 0xf0d0b0 }));
-    head.position.y = BODY_TOP + HEAD_HALF; head.name = 'head';
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.6), new THREE.MeshLambertMaterial({ color: 0x222222 }));
-    gun.position.set(0.25, 1.25, -0.3); gun.name = 'gun';
-    g.add(body, head, gun);
-    g.userData.team = team;
-    if (mate) { // teammate marker above head
-      const mk = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.22, 4), new THREE.MeshBasicMaterial({ color: 0x7dffa0 }));
-      mk.rotation.x = Math.PI; mk.position.y = 2.25; g.add(mk);
+  /** Player model: static parts merged into one vertex-coloured mesh (+2 legs) = 3 draw calls per player. */
+  private playerMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private buildPlayer(team: number, mate: boolean): PView {
+    const g = new THREE.Group();
+    const C = { armor: TEAM_COLOR[team], dark: TEAM_DARK[team], pants: 0x3b3f36, boots: 0x1e1e1e, skin: 0xd9a47e, visor: 0x14202c, gun: 0x23262b, gun2: 0x3a3f46 };
+    const part = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rx = 0) => {
+      const geo = new THREE.BoxGeometry(w, h, d); if (rx) geo.rotateX(rx); geo.translate(x, y, z);
+      const col = new THREE.Color(color); const n = geo.attributes.position.count; const arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); return geo;
+    };
+    const body = [
+      part(0.46, 0.18, 0.26, C.pants, 0, 0.86, 0),
+      part(0.5, 0.5, 0.3, C.armor, 0, 1.18, 0),
+      part(0.44, 0.34, 0.08, C.dark, 0, 1.2, -0.17),
+      part(0.18, 0.12, 0.06, C.dark, -0.12, 1.0, -0.17), part(0.18, 0.12, 0.06, C.dark, 0.12, 1.0, -0.17),
+      part(0.14, 0.1, 0.16, C.skin, 0, 1.47, 0),
+      part(0.28, 0.3, 0.3, C.skin, 0, 1.63, 0),
+      part(0.34, 0.16, 0.34, C.armor, 0, 1.79, 0.01),
+      part(0.26, 0.09, 0.04, C.visor, 0, 1.66, -0.15),
+      part(0.13, 0.45, 0.14, C.armor, 0.3, 1.18, -0.12, 1.1),
+      part(0.13, 0.48, 0.14, C.armor, -0.28, 1.25, -0.25, 1.25),
+      part(0.07, 0.1, 0.7, C.gun, 0.12, 1.25, -0.45),
+      part(0.05, 0.12, 0.06, C.gun2, 0.12, 1.15, -0.4),
+    ];
+    const bm = new THREE.Mesh(mergeGeometries(body), this.playerMat); bm.castShadow = true; g.add(bm);
+    const legGeo = mergeGeometries([part(0.17, 0.62, 0.2, C.pants, 0, -0.33, 0), part(0.18, 0.16, 0.26, C.boots, 0, -0.72, -0.03)]);
+    const leg = (x: number) => { const m = new THREE.Mesh(legGeo, this.playerMat); m.position.set(x, 0.8, 0); m.castShadow = true; g.add(m); return m; };
+    const legL = leg(-0.11), legR = leg(0.11);
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTexture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    flash.position.set(0.12, 1.26, -0.88); flash.scale.set(0.5, 0.5, 1); flash.visible = false; g.add(flash);
+    if (mate) {
+      const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.18, 4), new THREE.MeshBasicMaterial({ color: 0x7dffa0, fog: false }));
+      mk.rotation.x = Math.PI; mk.position.y = 2.15; g.add(mk);
     }
-    this.scene.add(g); this.players.set(id, g);
-    return g;
+    this.scene.add(g);
+    return { g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0 };
   }
 
-  updatePlayers(list: RemoteView[], myTeam: number) {
+  updatePlayers(list: RemoteView[], myTeam: number, frameMs = 16) {
     const seen = new Set<number>();
     for (const p of list) {
       seen.add(p.id);
-      const g = this.playerMesh(p.id, p.team, p.team === myTeam);
-      g.visible = p.alive;
-      g.position.set(p.x, p.y, p.z);
-      g.rotation.y = p.yaw;
-      g.getObjectByName('head')!.rotation.x = p.pitch;
+      let v = this.players.get(p.id);
+      const mate = p.team === myTeam;
+      if (v && (v.team !== p.team || (v.g.userData.mate ?? false) !== mate)) { this.scene.remove(v.g); this.players.delete(p.id); v = undefined; }
+      if (!v) { v = this.buildPlayer(p.team, mate); v.g.userData.mate = mate; v.lx = p.x; v.lz = p.z; this.players.set(p.id, v); }
+      const moved = Math.hypot(p.x - v.lx, p.z - v.lz); v.lx = p.x; v.lz = p.z;
+      if (moved < 1) v.phase += moved * 4.2;
+      const speed = moved / Math.max(1, frameMs) * 1000;
+      const amp = Math.min(1, speed / 6) * 0.65;
+      v.legL.rotation.x = Math.sin(v.phase) * amp; v.legR.rotation.x = -Math.sin(v.phase) * amp;
+      // death animation
+      if (v.alive && !p.alive) v.deathT = 0;
+      v.alive = p.alive;
+      if (!p.alive) {
+        v.deathT += frameMs;
+        const k = Math.min(1, v.deathT / 380), e = 1 - (1 - k) * (1 - k);
+        v.g.rotation.set(e * Math.PI / 2 * 0.95, p.yaw, 0, 'YXZ');
+        v.g.visible = v.deathT < 2200;
+        v.g.position.set(p.x, p.y + e * 0.15, p.z);
+      } else {
+        v.g.visible = true; v.g.rotation.set(0, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z);
+      }
+      if (v.flashT > 0) { v.flashT -= frameMs; if (v.flashT <= 0) v.flash.visible = false; }
     }
-    for (const [id, g] of this.players) if (!seen.has(id)) { this.scene.remove(g); this.players.delete(id); }
+    for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); this.players.delete(id); }
   }
 
-  tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffee88) {
-    const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
-    this.scene.add(line); this.tracers.push({ line, life: 70 });
+  private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe08a) {
+    const len = from.distanceTo(to); if (len < 0.5) return;
+    const geo = new THREE.CylinderGeometry(0.012, 0.012, len, 4, 1, true); geo.rotateX(Math.PI / 2);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.copy(from).lerp(to, 0.5); m.lookAt(to);
+    this.scene.add(m); this.tracers.push({ line: m, life: 90, max: 90 });
+  }
+
+  /** world-space hit point and surface normal of a ray against the map */
+  private impact(o: number[], d: number[]) {
+    const t = raycastMap(o, d, WEAPON_RANGE);
+    const p = new THREE.Vector3(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t);
+    let n = new THREE.Vector3(0, 1, 0);
+    if (p.y > 0.02) {
+      let best = 1e9;
+      for (const b of MAP_BOXES) {
+        if (p.x < b.min[0] - 0.02 || p.x > b.max[0] + 0.02 || p.y < b.min[1] - 0.02 || p.y > b.max[1] + 0.02 || p.z < b.min[2] - 0.02 || p.z > b.max[2] + 0.02) continue;
+        const cands: [number, THREE.Vector3][] = [
+          [Math.abs(p.x - b.min[0]), new THREE.Vector3(-1, 0, 0)], [Math.abs(p.x - b.max[0]), new THREE.Vector3(1, 0, 0)],
+          [Math.abs(p.y - b.min[1]), new THREE.Vector3(0, -1, 0)], [Math.abs(p.y - b.max[1]), new THREE.Vector3(0, 1, 0)],
+          [Math.abs(p.z - b.min[2]), new THREE.Vector3(0, 0, -1)], [Math.abs(p.z - b.max[2]), new THREE.Vector3(0, 0, 1)],
+        ];
+        for (const [dist, nn] of cands) if (dist < best) { best = dist; n = nn; }
+      }
+    }
+    return { p, n, t };
+  }
+
+  private sparksAt(p: THREE.Vector3, n: THREE.Vector3, count = 8) {
+    for (let k = 0; k < count; k++) {
+      const i = this.sparkIdx = (this.sparkIdx + 1) % this.sparkLife.length;
+      this.sparkPos[i * 3] = p.x; this.sparkPos[i * 3 + 1] = p.y; this.sparkPos[i * 3 + 2] = p.z;
+      this.sparkVel[i * 3] = n.x * 3 + (Math.random() - 0.5) * 4; this.sparkVel[i * 3 + 1] = n.y * 3 + Math.random() * 3; this.sparkVel[i * 3 + 2] = n.z * 3 + (Math.random() - 0.5) * 4;
+      this.sparkLife[i] = 0.25 + Math.random() * 0.2;
+    }
+  }
+
+  private decalAt(p: THREE.Vector3, n: THREE.Vector3) {
+    const d = this.decals[this.decalIdx = (this.decalIdx + 1) % this.decals.length];
+    d.position.copy(p).addScaledVector(n, 0.01); d.lookAt(p.clone().add(n)); d.rotateZ(Math.random() * 6); d.visible = true;
+  }
+
+  puff(pos: { x: number; y: number; z: number }, color: number, size = 0.45) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color, transparent: true, depthWrite: false }));
+    s.position.set(pos.x, pos.y, pos.z); s.scale.setScalar(size); this.scene.add(s); this.puffs.push({ s, life: 260 });
+  }
+
+  /** victim hit puff at the victim's rendered position */
+  hitPuff(id: number, head: boolean) {
+    const v = this.players.get(id); if (!v) return;
+    this.puff({ x: v.g.position.x, y: v.g.position.y + (head ? 1.65 : 1.15), z: v.g.position.z }, head ? 0xff4040 : 0xffd0c0, head ? 0.6 : 0.45);
   }
 
   localShot(eye: { x: number; y: number; z: number }, yaw: number, pitch: number) {
     const o = [eye.x, eye.y, eye.z], d = aimDir(yaw, pitch);
-    const t = raycastMap(o, d, WEAPON_RANGE);
-    const muzzle = new THREE.Vector3(0.18, -0.12, -0.75).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
-    this.tracer(muzzle, new THREE.Vector3(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t));
-    this.flash.visible = true; this.flashLife = 40; this.recoil = 1;
+    const { p, n } = this.impact(o, d);
+    const muzzle = new THREE.Vector3(0.16, -0.12, -0.9).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
+    this.tracer(muzzle, p);
+    this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xb8ad98, 0.3);
+    this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
+    if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
+    this.recoilV += 0.9; this.shake = Math.min(1, this.shake + 0.25);
   }
 
   remoteShot(p: RemoteView) {
     const o = [p.x, p.y + EYE_HEIGHT, p.z], d = aimDir(p.yaw, p.pitch);
-    const t = raycastMap(o, d, WEAPON_RANGE);
-    const from = new THREE.Vector3(p.x, p.y + 1.25, p.z);
-    this.tracer(from, new THREE.Vector3(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t), 0xff9966);
+    const { p: hit, n } = this.impact(o, d);
+    const v = this.players.get(p.id);
+    const from = new THREE.Vector3(0.12, 1.26, -0.88).applyEuler(new THREE.Euler(0, p.yaw, 0)).add(new THREE.Vector3(p.x, p.y, p.z));
+    this.tracer(from, hit, 0xffb080);
+    this.sparksAt(hit, n, 5); this.decalAt(hit, n);
+    if (v) { v.flash.visible = true; v.flash.material.rotation = Math.random() * 6; v.flashT = 50; }
   }
 
   render(frameMs: number, eye: { x: number; y: number; z: number }, yaw: number, pitch: number, alive: boolean) {
+    const dt = frameMs / 1000;
+    // camera shake from own fire (tiny, purely visual)
+    this.shake = Math.max(0, this.shake - dt * 6);
+    const sh = this.shake * 0.004;
     this.camera.position.set(eye.x, eye.y, eye.z);
-    this.camera.rotation.set(pitch, yaw, 0);
-    this.gun.visible = alive;
-    this.recoil = Math.max(0, this.recoil - frameMs / 80);
-    this.gun.position.z = -0.3 + this.recoil * 0.04;
-    this.gun.rotation.x = this.recoil * 0.06;
-    if (this.flashLife > 0) { this.flashLife -= frameMs; if (this.flashLife <= 0) this.flash.visible = false; }
+    this.camera.rotation.set(pitch + (Math.random() - 0.5) * sh, yaw + (Math.random() - 0.5) * sh, 0);
+
+    // view model: recoil spring, bob, sway, reload dip
+    this.recoilV -= this.recoil * 180 * dt + this.recoilV * 14 * dt;
+    this.recoil = Math.max(0, this.recoil + this.recoilV * dt * 10);
+    if (this.recoil < 0.0001 && this.recoilV < 0) { this.recoil = 0; this.recoilV = 0; }
+    const sp = this.view.onGround ? Math.min(1, this.view.speed / 7) : 0;
+    this.bobT += dt * (6 + 5 * sp) * (sp > 0.05 ? 1 : 0.25);
+    let dyaw = yaw - this.lastYaw; if (dyaw > Math.PI) dyaw -= 2 * Math.PI; if (dyaw < -Math.PI) dyaw += 2 * Math.PI;
+    this.swayX += (Math.max(-0.05, Math.min(0.05, dyaw * 0.6)) - this.swayX) * Math.min(1, dt * 10);
+    this.swayY += (Math.max(-0.05, Math.min(0.05, (pitch - this.lastPitch) * 0.6)) - this.swayY) * Math.min(1, dt * 10);
+    this.lastYaw = yaw; this.lastPitch = pitch;
+    const rf = this.view.reloadFrac, rdip = rf > 0 ? Math.sin(rf * Math.PI) : 0;
+    const g = this.gun;
+    g.position.set(this.swayX + Math.sin(this.bobT) * 0.012 * (sp + 0.15), -this.swayY + Math.abs(Math.cos(this.bobT)) * 0.012 * (sp + 0.15) - rdip * 0.12, this.recoil * 0.05);
+    g.rotation.set(this.recoil * 0.12 + rdip * 0.5, this.swayX * 1.5, rdip * 0.6);
+    this.gunRoot.visible = alive;
+    if (this.flashLife > 0) { this.flashLife -= frameMs; if (this.flashLife <= 0) this.vmFlash.visible = false; }
+    if (this.muzzleLight) this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - frameMs * 0.2);
+
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i]; t.life -= frameMs;
-      (t.line.material as THREE.LineBasicMaterial).opacity = Math.max(0, t.life / 70);
+      (t.line.material as THREE.MeshBasicMaterial).opacity = Math.max(0, t.life / t.max) * 0.85;
       if (t.life <= 0) { this.scene.remove(t.line); t.line.geometry.dispose(); (t.line.material as THREE.Material).dispose(); this.tracers.splice(i, 1); }
     }
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const pf = this.puffs[i]; pf.life -= frameMs;
+      pf.s.scale.multiplyScalar(1 + dt * 2.5); pf.s.material.opacity = Math.max(0, pf.life / 260);
+      if (pf.life <= 0) { this.scene.remove(pf.s); pf.s.material.dispose(); this.puffs.splice(i, 1); }
+    }
+    for (let i = 0; i < this.sparkLife.length; i++) {
+      if (this.sparkLife[i] <= 0) continue;
+      this.sparkLife[i] -= dt;
+      if (this.sparkLife[i] <= 0) { this.sparkPos[i * 3 + 1] = -999; continue; }
+      this.sparkVel[i * 3 + 1] -= 12 * dt;
+      for (let a = 0; a < 3; a++) this.sparkPos[i * 3 + a] += this.sparkVel[i * 3 + a] * dt;
+    }
+    (this.sparkGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    this.renderer.info.reset();
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+    this.renderer.clearDepth();
+    this.renderer.render(this.vmScene, this.vmCamera);
   }
 }

@@ -1,6 +1,6 @@
 import {
   AIR_ACCEL, BODY_TOP, BTN, DT, EYE_HEIGHT, FIRE_INTERVAL_TICKS, FRICTION, GRAVITY, GROUND_ACCEL,
-  HEAD_HALF, JUMP_SPEED, MOVE_SPEED, PLAYER_HALF_W, PLAYER_HEIGHT,
+  HEAD_HALF, JUMP_SPEED, MAG_SIZE, RELOAD_TICKS, MOVE_SPEED, PLAYER_HALF_W, PLAYER_HEIGHT,
 } from './constants';
 import { Box, MAP_BOXES } from './map';
 
@@ -9,16 +9,18 @@ export interface PState {
   vx: number; vy: number; vz: number;
   onGround: boolean;
   fireCd: number;
+  ammo: number;
+  reload: number; // ticks left in reload, 0 = not reloading
 }
 export interface Input { seq: number; buttons: number; yaw: number; pitch: number; viewTick: number; }
 
 export function newState(x = 0, y = 0, z = 0): PState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, fireCd: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, fireCd: 0, ammo: MAG_SIZE, reload: 0 };
 }
 export function copyState(s: PState): PState { return { ...s }; }
 export function copyInto(dst: PState, s: PState) {
   dst.x = s.x; dst.y = s.y; dst.z = s.z; dst.vx = s.vx; dst.vy = s.vy; dst.vz = s.vz;
-  dst.onGround = s.onGround; dst.fireCd = s.fireCd;
+  dst.onGround = s.onGround; dst.fireCd = s.fireCd; dst.ammo = s.ammo; dst.reload = s.reload;
 }
 
 const EPS = 1e-4;
@@ -84,7 +86,14 @@ export function stepPlayer(s: PState, inp: Input, boxes: Box[] = MAP_BOXES): boo
 
   let fired = false;
   if (s.fireCd > 0) s.fireCd--;
-  if ((btn & BTN.FIRE) && s.fireCd === 0) { fired = true; s.fireCd = FIRE_INTERVAL_TICKS; }
+  if (s.reload > 0 && --s.reload === 0) s.ammo = MAG_SIZE;
+  if ((btn & BTN.RELOAD) && s.reload === 0 && s.ammo < MAG_SIZE) s.reload = RELOAD_TICKS;
+  if ((btn & BTN.FIRE) && s.fireCd === 0 && s.reload === 0) {
+    if (s.ammo > 0) {
+      fired = true; s.fireCd = FIRE_INTERVAL_TICKS;
+      if (--s.ammo === 0) s.reload = RELOAD_TICKS; // auto reload on empty
+    } else s.reload = RELOAD_TICKS;
+  }
   return fired;
 }
 

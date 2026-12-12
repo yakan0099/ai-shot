@@ -69,7 +69,7 @@ export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
   return null;
 }
 
-export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; health: number; alive: boolean; respawn: number; }
+export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; health: number; alive: boolean; respawn: number; }
 export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; health: number; alive: boolean; fired: boolean; kills: number; deaths: number; }
 export interface GameEvent { type: number; a: number; b: number; c: number; }
 export interface Snapshot { score: [number, number]; winner: number; roundTimer: number; tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
@@ -81,7 +81,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   const m = s.self;
   // self state as f64 for position/velocity so reconciliation is exact
   w.f64(m.x).f64(m.y).f64(m.z).f64(m.vx).f64(m.vy).f64(m.vz);
-  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0)).u8(m.fireCd).u8(m.health).u16(m.respawn);
+  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0)).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.health).u16(m.respawn);
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.health)
@@ -117,8 +117,8 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
   if (t === S_SNAP) {
     const tick = r.u32(), ack = r.u32(); const score: [number, number] = [r.u16(), r.u16()]; const winner = r.u8(), roundTimer = r.u16();
     const x = r.f64(), y = r.f64(), z = r.f64(), vx = r.f64(), vy = r.f64(), vz = r.f64();
-    const fl = r.u8(); const fireCd = r.u8(), health = r.u8(), respawn = r.u16();
-    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, health, respawn };
+    const fl = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), health = r.u8(), respawn = r.u16();
+    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, ammo, reload, health, respawn };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
       const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, h = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16();

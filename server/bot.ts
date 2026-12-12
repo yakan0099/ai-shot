@@ -35,7 +35,7 @@ export class BotBrain {
     }
     const t = this.target >= 0 ? g.players.get(this.target) : undefined;
     if (t && t.alive) {
-      const dx = t.state.x - s.x, dz = t.state.z - s.z, dy = (t.state.y + 1.2) - (s.y + EYE_HEIGHT);
+      const dx = t.state.x - s.x, dz = t.state.z - s.z, dy = (t.state.y + 0.95) - (s.y + EYE_HEIGHT);
       this.wobble += 0.05;
       const err = (1.2 - this.skill) * 0.11;
       const wantYaw = Math.atan2(-dx, -dz) + Math.sin(this.wobble * 1.7) * err;
