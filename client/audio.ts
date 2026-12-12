@@ -67,20 +67,40 @@ export function sfxEmpty() {
   if (!ctx) return; noise(out(0.2), ctx.currentTime, 0.03, 0.3, 'bandpass', 3500, 4);
 }
 
-/** Headshot kill: heavy impact + bell + announcer voice "헤드샷!" (browser speech, Korean if available). */
-let koVoice: SpeechSynthesisVoice | null | undefined;
+/** Headshot kill: heavy punch + crack + bell, and a short, punchy male announcer "헤드샷!".
+ * Uses the browser's speech voices: a Korean male voice if the device has one, otherwise an English male
+ * voice ("Headshot!"), otherwise the Korean voice pitched down. Chosen once, when voices are loaded. */
+const KO_MALE = /injoon|hyunsu|minsu|jinho|bong|gookmin|male|남성|남자/i;
+const EN_MALE = /uk english male|david|guy|mark|daniel|alex|fred|ryan|eric|christopher|andrew|brian|roger|thomas|aaron|arthur|gordon|male/i;
+let voicePick: { v: SpeechSynthesisVoice | null; text: string; lang: string; pitch: number; rate: number } | null = null;
+export function pickVoice() {
+  const ss = window.speechSynthesis; if (!ss) return null; const vs = ss.getVoices(); if (!vs.length) return { v: null, text: '헤드샷!', lang: 'ko-KR', pitch: 0.2, rate: 1.3 }; // voices not loaded yet
+  const notFemale = (v: SpeechSynthesisVoice) => !/female|여성|heami|sunhi|yuna|sora|seoyeon|jiyoung|zira|susan|samantha|victoria|karen|hazel|libby|sonia|aria|jenny/i.test(v.name);
+  const ko = vs.filter(v => /^ko/i.test(v.lang));
+  const koM = ko.find(v => KO_MALE.test(v.name) && notFemale(v));
+  if (koM) return { v: koM, text: '헤드샷!', lang: koM.lang, pitch: 0.75, rate: 1.35 };
+  const en = vs.filter(v => /^en/i.test(v.lang));
+  // best-sounding male voices first (natural/online ones), then any male English voice
+  let enM: SpeechSynthesisVoice | undefined;
+  for (const n of ['guy', 'andrew', 'christopher', 'brian', 'eric', 'uk english male', 'daniel', 'david', 'mark', 'alex', 'aaron', 'arthur', 'fred']) { enM = en.find(v => v.name.toLowerCase().includes(n) && notFemale(v)); if (enM) break; }
+  enM ??= en.find(v => EN_MALE.test(v.name) && notFemale(v));
+  if (enM) return { v: enM, text: 'Headshot!', lang: enM.lang, pitch: 0.55, rate: 1.25 };
+  return { v: ko[0] ?? null, text: '헤드샷!', lang: 'ko-KR', pitch: 0.2, rate: 1.3 }; // female/unknown voice pitched way down
+}
+try { window.speechSynthesis?.addEventListener?.('voiceschanged', () => { voicePick = pickVoice(); }); } catch { /* ignore */ }
+export function headshotVoiceName() { voicePick ??= pickVoice(); return voicePick ? `${voicePick.v?.name ?? 'default'} (${voicePick.text})` : 'none'; }
 export function sfxHeadshotKill() {
   if (ctx) {
     const t = ctx.currentTime; const o = out(0);
-    tone(o, t, 90, 40, 0.35, 0.7); noise(o, t, 0.12, 0.5, 'lowpass', 900);
-    tone(o, t + 0.02, 1320, 1320, 0.5, 0.18, 'sine'); tone(o, t + 0.02, 1980, 1980, 0.35, 0.1, 'sine');
+    tone(o, t, 110, 38, 0.32, 0.9); noise(o, t, 0.05, 0.7, 'highpass', 2500); noise(o, t, 0.14, 0.6, 'lowpass', 700); // punch + crack
+    tone(o, t + 0.02, 1320, 1320, 0.55, 0.16, 'sine'); tone(o, t + 0.02, 1980, 1980, 0.4, 0.09, 'sine');
   }
   try {
     const ss = window.speechSynthesis; if (!ss) return;
-    if (koVoice === undefined) { const vs = ss.getVoices(); koVoice = vs.find(v => /^ko/i.test(v.lang)) ?? null; if (!vs.length) koVoice = undefined; }
+    voicePick ??= pickVoice(); if (!voicePick) return;
     ss.cancel();
-    const u = new SpeechSynthesisUtterance('헤드샷!'); u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice;
-    u.rate = 1.2; u.pitch = 0.6; u.volume = 1; ss.speak(u);
+    const u = new SpeechSynthesisUtterance(voicePick.text); u.lang = voicePick.lang; if (voicePick.v) u.voice = voicePick.v;
+    u.rate = voicePick.rate; u.pitch = voicePick.pitch; u.volume = 1; ss.speak(u);
   } catch { /* no speech support: sound effect only */ }
 }
 
