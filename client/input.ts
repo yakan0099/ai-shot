@@ -10,6 +10,8 @@ export class InputState {
   scope = false; 
   /** look sensitivity multiplier (lower while zoomed so aim stays controllable) */
   zoomScale = 1;
+  /** called synchronously on a fresh trigger press (mouse / touch fire button) for minimum click-to-shot latency */
+  onFirePress: (() => void) | null = null;
   private dragLook = false;
 
   constructor(private el: HTMLElement, private ui: { joyBase: HTMLElement; joyKnob: HTMLElement; fireBtn: HTMLElement; jumpBtn: HTMLElement; reloadBtn: HTMLElement; scopeBtn: HTMLElement; touchLayer: HTMLElement }) {
@@ -27,15 +29,18 @@ export class InputState {
         try { const p = (el as any).requestPointerLock?.({ unadjustedMovement: true }); p?.catch?.(() => (el as any).requestPointerLock?.()); } catch { /* sandboxed */ }
         this.dragLook = true;
       }
-      if (e.button === 0) this.mouseFire = true;
+      if (e.button === 0) { this.mouseFire = true; this.onFirePress?.(); }
       if (e.button === 2) this.scope = true;
     });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseFire = false; if (e.button === 2) this.scope = false; this.dragLook = false; });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === el; });
-    addEventListener('mousemove', (e) => {
-      if (this.isTouchEvent) return;
+    // mouse look: 'pointerrawupdate' delivers movement as soon as the OS reports it (not batched to frames)
+    const raw = 'onpointerrawupdate' in window;
+    const onMove = (e: MouseEvent | PointerEvent) => {
+      if (this.isTouchEvent || ((e as PointerEvent).pointerType && (e as PointerEvent).pointerType !== 'mouse')) return;
       if (this.locked || this.dragLook) this.look(e.movementX * this.sens, e.movementY * this.sens);
-    });
+    };
+    if (raw) addEventListener('pointerrawupdate' as any, onMove as any); else addEventListener('mousemove', onMove);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.setupTouch();
   }
@@ -61,7 +66,7 @@ export class InputState {
       e.preventDefault();
       const tgt = e.target as HTMLElement;
       let kind: T['kind'];
-      if (tgt === fireBtn || fireBtn.contains(tgt)) { kind = 'fire'; this.touchFire = true; fireBtn.classList.add('on'); }
+      if (tgt === fireBtn || fireBtn.contains(tgt)) { kind = 'fire'; this.touchFire = true; fireBtn.classList.add('on'); this.onFirePress?.(); }
       else if (tgt === jumpBtn || jumpBtn.contains(tgt)) { kind = 'jump'; this.touchJump = true; jumpBtn.classList.add('on'); }
       else if (tgt === reloadBtn || reloadBtn.contains(tgt)) { kind = 'reload'; this.touchReload = true; reloadBtn.classList.add('on'); }
       else if (e.clientX < innerWidth * 0.4) {

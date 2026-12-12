@@ -48,12 +48,22 @@ export class Renderer {
   private holeTex = radialTex('rgba(20,18,15,0.95)', 'rgba(20,18,15,0)');
   pixelRatio = 1;
   shake = 0;
+  private skyTime = { value: 0 };
+  private bandMat = [new THREE.MeshBasicMaterial({ color: 0xff5048 }), new THREE.MeshBasicMaterial({ color: 0x5aa8ff })];
+  private bandGeo = (() => { const a = new THREE.BoxGeometry(0.36, 0.035, 0.36); a.translate(0, 1.77, 0.01); const b = new THREE.BoxGeometry(0.4, 0.04, 0.02); b.translate(0, 1.36, -0.165); return mergeGeometries([a, b]); })();
+  private zones: THREE.Mesh[] = []; private zoneTeam = -1;
+  private casings: { m: THREE.Mesh; v: THREE.Vector3; r: THREE.Vector3; life: number }[] = [];
+  private dust!: THREE.Points;
   view = { speed: 0, onGround: true, reloadFrac: 0 };
   /** 0 = hip, 1 = fully scoped */
   zoom = 0; baseFov = 90; scopeFov = 30;
 
   constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
+    // low-latency canvas: 'desynchronized' lets the browser show frames without waiting on the compositor
+    const attrs = { antialias: !mobile, powerPreference: 'high-performance' as const, stencil: false, alpha: false, desynchronized: true };
+    let gl: WebGL2RenderingContext | null = null;
+    try { gl = canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null; } catch { gl = null; }
+    const r = this.renderer = new THREE.WebGLRenderer(gl ? { canvas, context: gl, antialias: !mobile, powerPreference: 'high-performance', stencil: false } : { canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
     this.pixelRatio = Math.min(devicePixelRatio, 1.5); // start moderate; dynamic resolution raises it if there is headroom
     r.setPixelRatio(this.pixelRatio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
@@ -73,9 +83,24 @@ export class Renderer {
     // sky dome gradient
     const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 12), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(0x3f7fc8) }, hor: { value: new THREE.Color(0xe6dccb) } },
+      uniforms: { top: { value: new THREE.Color(0x3f7fc8) }, hor: { value: new THREE.Color(0xe6dccb) }, sunDir: { value: new THREE.Vector3(25, 45, 15).normalize() }, time: this.skyTime },
       vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 hor; varying vec3 vp; void main(){ float h = clamp(vp.y*1.6,0.0,1.0); gl_FragColor = vec4(mix(hor, top, pow(h,0.7)),1.0); }',
+      // gradient + soft drifting clouds (value-noise fbm) + sun disc and glow
+      fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform float time; varying vec3 vp;
+        float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+        void main(){
+          float h = clamp(vp.y*1.6,0.0,1.0); vec3 col = mix(hor, top, pow(h,0.7));
+          if (vp.y > 0.02) {
+            vec2 uv = vp.xz / (vp.y + 0.12) * 1.3 + vec2(time * 0.006, time * 0.002);
+            float c = smoothstep(0.52, 0.78, fbm(uv)) * smoothstep(0.02, 0.25, vp.y);
+            col = mix(col, vec3(0.97, 0.97, 1.0), c * 0.85);
+          }
+          float sd = max(dot(vp, sunDir), 0.0);
+          col += vec3(1.0, 0.86, 0.6) * (pow(sd, 600.0) * 3.0 + pow(sd, 12.0) * 0.25);
+          gl_FragColor = vec4(col, 1.0); }`,
     }));
     sky.renderOrder = -1; this.scene.add(sky);
 
@@ -97,6 +122,23 @@ export class Renderer {
     const outside = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x7d8a63 }));
     outside.rotation.x = -Math.PI / 2; outside.position.y = -0.02; this.scene.add(outside);
 
+    { // distant city skyline (one draw call, fades into fog) so the arena doesn't sit in an empty field
+      const geos: THREE.BufferGeometry[] = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 70; i++) {
+        const a = (i / 70) * Math.PI * 2 + rnd() * 0.05, d = 55 + rnd() * 70;
+        const w = 6 + rnd() * 12, h = 8 + rnd() * 34 * (d / 100), dd = 6 + rnd() * 10;
+        const g = new THREE.BoxGeometry(w, h, dd); g.translate(Math.cos(a) * d, h / 2, Math.sin(a) * d);
+        const c = new THREE.Color().setHSL(0.6, 0.08, 0.42 + rnd() * 0.12); const n = g.attributes.position.count; const arr = new Float32Array(n * 3);
+        for (let k = 0; k < n; k++) { const top = g.attributes.position.getY(k) > h * 0.9; arr[k * 3] = c.r * (top ? 1.1 : 0.85); arr[k * 3 + 1] = c.g * (top ? 1.1 : 0.85); arr[k * 3 + 2] = c.b * (top ? 1.15 : 0.9); }
+        g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); geos.push(g);
+      }
+      this.scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    }
+    // spawn-zone boundary lines painted on the floor (tinted blue/red relative to me once my team is known)
+    for (const side of [0, 1]) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 58), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      line.rotation.x = -Math.PI / 2; line.position.set(side === 0 ? -24.9 : 24.9, 0.012, 0); this.scene.add(line); this.zones.push(line);
+    }
     const concrete = new THREE.MeshLambertMaterial({ map: concreteTex() });
     const crate = new THREE.MeshLambertMaterial({ map: crateTex() });
     const metal = new THREE.MeshLambertMaterial({ map: metalTex() });
@@ -126,6 +168,11 @@ export class Renderer {
       dm.visible = false; this.scene.add(dm); this.decals.push(dm);
     }
     if (!mobile) { this.muzzleLight = new THREE.PointLight(0xffb050, 0, 8, 2); this.scene.add(this.muzzleLight); }
+    // floating dust motes around the camera (depth cue, cheap)
+    { const n = mobile ? 60 : 160, pos = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) pos[i] = (Math.random() - 0.5) * 16;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.dust = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xfff4dd, size: 0.03, map: radialTex('rgba(255,255,255,.9)', 'rgba(255,255,255,0)'), transparent: true, opacity: 0.55, depthWrite: false }));
+      this.dust.frustumCulled = false; this.scene.add(this.dust); }
 
     // ---- view model (rendered in its own pass so it never clips into walls) ----
     this.vmScene.add(new THREE.HemisphereLight(0xdfefff, 0x403830, 1.6));
@@ -156,6 +203,9 @@ export class Renderer {
     this.gunRoot.add(this.gun);
     this.gunRoot.position.set(0.2, -0.19, -0.42); this.gunRoot.scale.setScalar(0.85);
     this.vmScene.add(this.gunRoot);
+    const brass = new THREE.MeshLambertMaterial({ color: 0xd9a441, emissive: 0x3a2508 });
+    const cg = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6); cg.rotateZ(Math.PI / 2);
+    for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(cg, brass); m.visible = false; this.vmScene.add(m); this.casings.push({ m, v: new THREE.Vector3(), r: new THREE.Vector3(), life: 0 }); }
   }
 
   get shadows() { return this.renderer.shadowMap.enabled; }
@@ -197,14 +247,19 @@ export class Renderer {
       part(0.26, 0.09, 0.04, C.visor, 0, 1.66, -0.15),
       part(0.13, 0.45, 0.14, C.armor, 0.3, 1.18, -0.12, 1.1),
       part(0.13, 0.48, 0.14, C.armor, -0.28, 1.25, -0.25, 1.25),
+      part(0.36, 0.4, 0.16, C.dark, 0, 1.2, 0.22),                       // backpack
+      part(0.2, 0.1, 0.24, C.dark, 0.3, 1.43, 0), part(0.2, 0.1, 0.24, C.dark, -0.3, 1.43, 0), // shoulder pads
+      part(0.36, 0.04, 0.36, C.dark, 0, 1.73, 0.01),                     // helmet rim
       part(0.07, 0.1, 0.7, C.gun, 0.12, 1.25, -0.45),
       part(0.05, 0.12, 0.06, C.gun2, 0.12, 1.15, -0.4),
     ];
     const mat = this.playerMat.clone(); mat.emissive = new THREE.Color(0xffffff); mat.emissiveIntensity = 0;
     const bm = new THREE.Mesh(mergeGeometries(body), mat); bm.castShadow = true; g.add(bm);
-    const legGeo = mergeGeometries([part(0.17, 0.62, 0.2, C.pants, 0, -0.33, 0), part(0.18, 0.16, 0.26, C.boots, 0, -0.72, -0.03)]);
+    const legGeo = mergeGeometries([part(0.17, 0.62, 0.2, C.pants, 0, -0.33, 0), part(0.18, 0.16, 0.26, C.boots, 0, -0.72, -0.03), part(0.19, 0.12, 0.06, C.dark, 0, -0.38, -0.11)]);
     const leg = (x: number) => { const m = new THREE.Mesh(legGeo, mat); m.position.set(x, 0.8, 0); m.castShadow = true; g.add(m); return m; };
     const legL = leg(-0.11), legR = leg(0.11);
+    // glowing team band on the helmet and chest: readable at any distance (unlit, so it pops in shade too)
+    const band = new THREE.Mesh(this.bandGeo, mate ? this.bandMat[1] : this.bandMat[0]); g.add(band);
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTexture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     flash.position.set(0.12, 1.26, -0.88); flash.scale.set(0.5, 0.5, 1); flash.visible = false; g.add(flash);
     if (mate) {
@@ -216,6 +271,10 @@ export class Renderer {
   }
 
   updatePlayers(list: RemoteView[], myTeam: number, frameMs = 16) {
+    if (myTeam !== this.zoneTeam) { // my side's spawn zone is blue, the enemy's red
+      this.zoneTeam = myTeam;
+      this.zones.forEach((z, i) => (z.material as THREE.MeshBasicMaterial).color.setHex(TEAM_COLOR[i === myTeam ? 1 : 0]));
+    }
     const seen = new Set<number>();
     for (const p of list) {
       seen.add(p.id);
@@ -396,6 +455,8 @@ export class Renderer {
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
     this.recoilV += 0.5; // short straight slide-back only: no muzzle climb, no camera shake
+    { const c = this.casings.reduce((a, b) => (a.life < b.life ? a : b)); // eject a brass casing
+      c.m.position.set(0.24, -0.13, -0.5); c.v.set(0.9 + Math.random() * 0.4, 0.9 + Math.random() * 0.4, 0.15); c.r.set(Math.random() * 20, Math.random() * 20, Math.random() * 20); c.life = 450; c.m.visible = true; }
     return p.distanceTo(new THREE.Vector3(eye.x, eye.y, eye.z));
   }
 
@@ -458,6 +519,21 @@ export class Renderer {
     }
     (this.sparkGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     this.updateBlood(dt, frameMs);
+    this.skyTime.value += dt;
+    for (const c of this.casings) {
+      if (c.life <= 0) continue; c.life -= frameMs;
+      c.v.y -= 6 * dt; c.m.position.addScaledVector(c.v, dt);
+      c.m.rotation.x += c.r.x * dt; c.m.rotation.y += c.r.y * dt; c.m.rotation.z += c.r.z * dt;
+      if (c.life <= 0) c.m.visible = false;
+    }
+    { // dust drifts slowly and wraps around the camera
+      const a = this.dust.geometry.attributes.position as THREE.BufferAttribute, arr = a.array as Float32Array, cp = this.camera.position;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] += dt * 0.12; arr[i + 1] += Math.sin(this.skyTime.value * 0.5 + i) * dt * 0.05;
+        for (let k = 0; k < 3; k++) { const d = arr[i + k] - (k === 0 ? cp.x : k === 1 ? cp.y : cp.z); if (d > 8) arr[i + k] -= 16; else if (d < -8) arr[i + k] += 16; }
+      }
+      a.needsUpdate = true;
+    }
 
     this.renderer.info.reset();
     this.renderer.clear();

@@ -291,30 +291,9 @@ async function start(mode: 'local' | 'online' | 'range') {
   const alive0 = () => net.self?.alive !== false;
   const assist = new AimAssist();
   let prevReload = 0;
-  const frame = () => {
-    requestAnimationFrame(frame);
-    const now = performance.now();
-    const dt = Math.min(100, now - last); last = now;
-    local?.pump();
-    input.frame(dt);
-    net.update(dt);
-    const remotes = net.remotes();
-    remotesNow = new Map(remotes.map(p => [p.id, p]));
-
-    // fire-held aim assist (tracks the enemy nearest the crosshair)
-    remoteSteps(remotes);
-    if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
-    hbT -= dt; if (alive0() && (net.self?.health ?? 100) <= 30 && hbT <= 0 && !killcam) { sfxHeartbeat(); hbT = 900; }
-    if (settings.assist && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
-      const sp = net.selfRenderPos(acc / TICK_MS);
-      const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
-      if (a) { input.yaw = a.yaw; input.pitch = a.pitch; }
-    } else assist.reset();
-    acc += dt;
-    let ticks = 0;
-    while (acc >= TICK_MS && ticks < 6) {
-      acc -= TICK_MS; ticks++;
-      if (paused && local) continue; // practice/range: simulation is paused too
+  /** one simulation tick of local input: predict, send, and play the immediate feedback */
+  const doTick = () => {
+      if (paused && local) return; // practice/range: simulation is paused too
       const fired = net.tickInput(killcam || paused ? 0 : input.buttons(), input.yaw, input.pitch);
       if (fired) {
         const dist = r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
@@ -332,10 +311,38 @@ async function start(mode: 'local' | 'online' | 'range') {
       // footsteps
       const hs = Math.hypot(net.pred.vx, net.pred.vz);
       if (net.pred.onGround && hs > 2 && alive0()) { stepAcc += hs * TICK_MS / 1000; if (stepAcc > 2.3) { stepAcc = 0; sfxStep(); } }
-    }
+  };
+  /** Click-to-shot latency: on a fresh trigger press, run the next tick right away instead of waiting for the
+   *  next frame/tick boundary. The tick is borrowed from the future (acc goes negative), so the input rate stays 60/s. */
+  input.onFirePress = () => {
+    if (paused || killcam || !alive0() || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
+    acc -= TICK_MS; doTick();
+  };
+  const frame = () => {
+    requestAnimationFrame(frame);
+    const now = performance.now();
+    const dt = Math.min(100, now - last); last = now;
+    local?.pump();
+    input.frame(dt);
+    net.update(dt);
+    const remotes = net.remotes();
+    remotesNow = new Map(remotes.map(p => [p.id, p]));
+
+    // fire-held aim assist (tracks the enemy nearest the crosshair)
+    remoteSteps(remotes);
+    if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
+    hbT -= dt; if (alive0() && (net.self?.health ?? 100) <= 30 && hbT <= 0 && !killcam) { sfxHeartbeat(); hbT = 900; }
+    if (settings.assist && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
+      const sp = net.selfRenderPos(Math.max(0, acc) / TICK_MS);
+      const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
+      if (a) { input.yaw = a.yaw; input.pitch = a.pitch; }
+    } else assist.reset();
+    acc += dt;
+    let ticks = 0;
+    while (acc >= TICK_MS && ticks < 6) { acc -= TICK_MS; ticks++; doTick(); }
     if (acc > TICK_MS * 6) acc = 0;
     const alive = net.self?.alive !== false;
-    const p = net.selfRenderPos(acc / TICK_MS);
+    const p = net.selfRenderPos(Math.max(0, acc) / TICK_MS);
     if (killcam) {
       killcam.update(dt / TICK_MS);
       const sp = killcam.speed();

@@ -171,6 +171,7 @@ body.range #score,body.range #feed,body.range #killnote{display:none!important}
 #rangehud .rb{display:flex;gap:6px;margin-top:8px}#rangehud .rb button{flex:1;margin:0;padding:8px;font-size:13px}
 #rangehud .srow{grid-template-columns:96px 1fr 46px!important}
 body.touch #rangehud{top:auto;bottom:auto;top:52px;right:8px;width:250px;transform:scale(.85);transform-origin:top right}
+#vig{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%)}
 </style>
 </head>
 <body>
@@ -206,7 +207,7 @@ body.touch #rangehud{top:auto;bottom:auto;top:52px;right:8px;width:250px;transfo
 <div id="rangehud"><h3>🎯 사격장</h3><div style="font-size:12px;opacity:.65">표적은 쏘지 않습니다. 9~44m, 절반은 좌우로 움직입니다. 감도를 바꾸면 바로 적용됩니다.</div>
   <div class="rstat" id="rstat"></div><div id="rset"></div>
   <div class="rb"><button id="rreset" class="ghost">기록 초기화</button><button id="rgo">감도 확정 · 메뉴로</button></div></div>
-<div id="hud">
+<div id="hud"><div id="vig"></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hz"></div><div id="hitmark"></div><div id="dmg"></div><div id="scope"><i></i></div><div id="kc"><div class="bar top"><span class="tag">KILL CAM</span><span id="kcteam"></span></div><div class="bar bot"><div id="kcname"></div><button id="kcskip">건너뛰기</button></div><div id="kcslow">◀◀ SLOW</div></div><div id="kcflash"></div><div id="rl"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="bg"/><circle cx="50" cy="50" r="44" class="fg" id="rlfg"/></svg><div id="rltxt"></div></div><div id="rldone">장전 완료</div><div id="dmgedge"></div><div id="lowhp"></div>
   <div id="stats"></div><div id="feed"></div><div id="killnote"></div><div id="skull"><svg viewBox="0 0 64 64"><path fill="#fff" d="M32 4C17 4 7 14 7 28c0 8 4 13 8 16v8c0 2 2 4 4 4h4v-5h4v5h10v-5h4v5h4c2 0 4-2 4-4v-8c4-3 8-8 8-16C57 14 47 4 32 4z"/><circle cx="21" cy="29" r="7" fill="#c3121b"/><circle cx="43" cy="29" r="7" fill="#c3121b"/><path fill="#c3121b" d="M32 36l-5 8h10z"/></svg><b>HEADSHOT!</b></div>
   <div id="hpbox"><div id="hp" class="num">100</div><div id="hpbarw"><div id="hpbar"></div></div><div id="kd"></div></div>
