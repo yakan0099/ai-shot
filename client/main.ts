@@ -34,8 +34,8 @@ function localTransport(params: LinkParams) {
     const n = now();
     up.pump();
     let k = 0;
-    while (n >= next && k++ < 5) { game.step(); next += TICK_MS; }
-    if (n - next > 200) next = n;
+    while (n >= next && k++ < 30) { game.step(); next += TICK_MS; } // catch up after main-thread stalls (no dropped ticks)
+    if (n - next > 1000) next = n;
     down.pump();
   }, 2);
   return { t, game, pump: () => { up.pump(); down.pump(); }, setParams: (p: LinkParams) => { up.params = p; down.params = p; } };
@@ -60,7 +60,7 @@ async function start(mode: 'local' | 'online') {
   $('menu').style.display = 'none';
   $('hud').style.display = 'block';
   const canvas = $('c') as HTMLCanvasElement;
-  const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), reloadBtn: $('reload'), touchLayer: $('touch') });
+  const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), reloadBtn: $('reload'), scopeBtn: $('scopebtn'), touchLayer: $('touch') });
   if (input.isTouch) document.body.classList.add('touch');
   const r = new Renderer(canvas, input.isTouch);
   const onResize = () => r.resize(innerWidth, innerHeight);
@@ -88,16 +88,13 @@ async function start(mode: 'local' | 'online') {
       if (e.a === net.id) {
         const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show';
         sfxHit(!!e.c);
+        dmgNumber(e.b, e.c ? 80 : 25, !!e.c);
       }
       r.hitPuff(e.b, !!e.c);
       if (e.b === net.id) {
         const v = $('dmg'); v.style.opacity = '0.6'; setTimeout(() => (v.style.opacity = '0'), 180);
         sfxHurt();
-        const att = remotesNow.get(e.a);
-        if (att) { // damage direction indicator
-          const me = net.pred; const ang = Math.atan2(-(att.x - me.x), -(att.z - me.z)) - input.yaw;
-          const ind = $('dmgdir'); ind.style.transform = `translate(-50%,-50%) rotate(${-ang}rad)`; ind.className = ''; void ind.offsetWidth; ind.className = 'show';
-        }
+        hurtBy(e.a, !!e.c);
       }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
@@ -111,6 +108,49 @@ async function start(mode: 'local' | 'online') {
     }
   };
   let streak = 0;
+  // ---- damage numbers that float up from the victim ----
+  const nums: { el: HTMLElement; id: number; t: number; dx: number }[] = [];
+  const dmgNumber = (id: number, dmg: number, head: boolean) => {
+    const el = document.createElement('div'); el.className = 'dnum' + (head ? ' head' : ''); el.textContent = String(dmg);
+    $('hud').appendChild(el); nums.push({ el, id, t: 0, dx: (Math.random() - 0.5) * 30 });
+  };
+  // ---- directional damage: arcs that keep pointing at the attacker while you turn ----
+  type Hurt = { id: number; x: number; z: number; t: number; el: HTMLElement; head: boolean };
+  const hurts: Hurt[] = [];
+  const hurtBy = (id: number, head: boolean) => {
+    const att = remotesNow.get(id); if (!att) return;
+    let h = hurts.find(q => q.id === id);
+    if (!h) { const el = document.createElement('div'); el.className = 'arc'; $('hud').appendChild(el); h = { id, x: att.x, z: att.z, t: 0, el, head }; hurts.push(h); }
+    h.x = att.x; h.z = att.z; h.t = 0; h.head = head; h.el.classList.toggle('head', head);
+    h.el.classList.remove('pulse'); void h.el.offsetWidth; h.el.classList.add('pulse');
+  };
+  const updateHurt = (dt: number) => {
+    const me = net.pred; let edge = '';
+    for (let i = hurts.length - 1; i >= 0; i--) {
+      const h = hurts[i]; h.t += dt;
+      const live = remotesNow.get(h.id); if (live && live.alive) { h.x = live.x; h.z = live.z; }
+      if (h.t > 2200) { h.el.remove(); hurts.splice(i, 1); continue; }
+      // angle of attacker relative to view: 0 = in front, +90deg = right
+      let a = Math.atan2(-(h.x - me.x), -(h.z - me.z)) - input.yaw;
+      a = -Math.atan2(Math.sin(a), Math.cos(a));
+      const op = h.t < 900 ? 1 : 1 - (h.t - 900) / 1300;
+      h.el.style.transform = `translate(-50%,-50%) rotate(${a}rad)`; h.el.style.opacity = String(op);
+      const ex = 50 + Math.sin(a) * 60, ey = 50 - Math.cos(a) * 60;
+      edge += `${edge ? ',' : ''}radial-gradient(circle at ${ex}% ${ey}%, rgba(255,20,10,${0.55 * op}) 0, rgba(255,20,10,0) 45%)`;
+    }
+    ($('dmgedge') as HTMLElement).style.background = edge;
+    for (let i = nums.length - 1; i >= 0; i--) {
+      const n = nums[i]; n.t += dt;
+      const pos = r.playerPos(n.id);
+      if (!pos || n.t > 700) { n.el.remove(); nums.splice(i, 1); continue; }
+      const sp = r.project(pos.x, pos.y + 2.0, pos.z);
+      n.el.style.display = sp.behind ? 'none' : 'block';
+      n.el.style.transform = `translate(${sp.x + n.dx - 20}px, ${sp.y - n.t * 0.06}px) scale(${n.t < 80 ? 1.5 - n.t / 160 : 1})`;
+      n.el.style.opacity = String(n.t < 450 ? 1 : 1 - (n.t - 450) / 250);
+    }
+    const hp = net.self?.health ?? 100;
+    ($('lowhp') as HTMLElement).style.opacity = net.self?.alive !== false && hp <= 30 ? String(0.35 + 0.25 * Math.sin(performance.now() / 180)) : '0';
+  };
   let remotesNow = new Map<number, any>();
   net.onRemoteFire = (id) => {
     const p = remotesNow.get(id); if (!p) return;
@@ -144,7 +184,6 @@ async function start(mode: 'local' | 'online') {
       if (fired) {
         r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
         sfxShot(0, 0.15);
-        const c = $('cross'); c.classList.add('fire'); clearTimeout((c as any)._t); (c as any)._t = setTimeout(() => c.classList.remove('fire'), 90);
       }
       const rl = net.pred.reload;
       if (rl === RELOAD_TICKS - 1 && lastReload !== rl) sfxReload();
@@ -157,10 +196,20 @@ async function start(mode: 'local' | 'online') {
     if (acc > TICK_MS * 6) acc = 0;
     const alive = net.self?.alive !== false;
     const p = net.selfRenderPos(acc / TICK_MS);
+    // scope: smooth zoom; can't stay scoped while reloading or dead
+    const wantScope = input.scope && alive && net.pred.reload === 0;
+    r.zoom += ((wantScope ? 1 : 0) - r.zoom) * Math.min(1, dt / 70);
+    if (r.zoom < 0.002) r.zoom = 0;
+    const fovNow = r.baseFov + (r.scopeFov - r.baseFov) * r.zoom;
+    input.zoomScale = Math.tan(fovNow * Math.PI / 360) / Math.tan(r.baseFov * Math.PI / 360); // same on-screen feel at any zoom
+    $('scope').style.opacity = String(Math.max(0, (r.zoom - 0.6) / 0.4));
+    $('cross').style.opacity = r.zoom > 0.6 ? '0' : '1';
+    if (!alive || net.pred.reload > 0) { $('scopebtn').classList.remove('on'); if (input.isTouch) input.scope = false; }
     r.view.speed = Math.hypot(net.pred.vx, net.pred.vz); r.view.onGround = net.pred.onGround;
     r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
     r.setTeam(net.myTeam);
     r.updatePlayers(remotes, net.myTeam, dt);
+    updateHurt(dt);
     r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
 
     // fps + dynamic resolution

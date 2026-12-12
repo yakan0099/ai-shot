@@ -10,7 +10,7 @@ const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
 interface Tracer { line: THREE.Mesh; life: number; max: number; }
-interface PView { g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; }
+interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; }
 
 /** Box with UVs scaled to world size so textures keep a constant density. */
 function worldBox(w: number, h: number, d: number, density = 0.5) {
@@ -49,6 +49,8 @@ export class Renderer {
   pixelRatio = 1;
   shake = 0;
   view = { speed: 0, onGround: true, reloadFrac: 0 };
+  /** 0 = hip, 1 = fully scoped */
+  zoom = 0; baseFov = 90; scopeFov = 30;
 
   constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
@@ -60,7 +62,8 @@ export class Renderer {
     const noShadow = /noshadow/.test(location.search);
     if (!mobile && !noShadow) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; }
 
-    this.camera = new THREE.PerspectiveCamera(mobile ? 80 : 90, 1, 0.05, 400);
+    this.baseFov = mobile ? 80 : 90;
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.05, 400);
     this.camera.rotation.order = 'YXZ';
     this.vmCamera = new THREE.PerspectiveCamera(65, 1, 0.01, 5);
 
@@ -196,9 +199,10 @@ export class Renderer {
       part(0.07, 0.1, 0.7, C.gun, 0.12, 1.25, -0.45),
       part(0.05, 0.12, 0.06, C.gun2, 0.12, 1.15, -0.4),
     ];
-    const bm = new THREE.Mesh(mergeGeometries(body), this.playerMat); bm.castShadow = true; g.add(bm);
+    const mat = this.playerMat.clone(); mat.emissive = new THREE.Color(0xffffff); mat.emissiveIntensity = 0;
+    const bm = new THREE.Mesh(mergeGeometries(body), mat); bm.castShadow = true; g.add(bm);
     const legGeo = mergeGeometries([part(0.17, 0.62, 0.2, C.pants, 0, -0.33, 0), part(0.18, 0.16, 0.26, C.boots, 0, -0.72, -0.03)]);
-    const leg = (x: number) => { const m = new THREE.Mesh(legGeo, this.playerMat); m.position.set(x, 0.8, 0); m.castShadow = true; g.add(m); return m; };
+    const leg = (x: number) => { const m = new THREE.Mesh(legGeo, mat); m.position.set(x, 0.8, 0); m.castShadow = true; g.add(m); return m; };
     const legL = leg(-0.11), legR = leg(0.11);
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTexture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     flash.position.set(0.12, 1.26, -0.88); flash.scale.set(0.5, 0.5, 1); flash.visible = false; g.add(flash);
@@ -207,7 +211,7 @@ export class Renderer {
       mk.rotation.x = Math.PI; mk.position.y = 2.15; g.add(mk);
     }
     this.scene.add(g);
-    return { g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0 };
+    return { mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0 };
   }
 
   updatePlayers(list: RemoteView[], myTeam: number, frameMs = 16) {
@@ -233,8 +237,10 @@ export class Renderer {
         v.g.visible = v.deathT < 2200;
         v.g.position.set(p.x, p.y + e * 0.15, p.z);
       } else {
-        v.g.visible = true; v.g.rotation.set(0, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z);
+        v.flinch = Math.max(0, v.flinch - frameMs / 160);
+        v.g.visible = true; v.g.rotation.set(-v.flinch * 0.18, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z);
       }
+      if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.9; v.mat.emissive.setHex(0xffffff); }
       if (v.flashT > 0) { v.flashT -= frameMs; if (v.flashT <= 0) v.flash.visible = false; }
     }
     for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); this.players.delete(id); }
@@ -287,9 +293,18 @@ export class Renderer {
     s.position.set(pos.x, pos.y, pos.z); s.scale.setScalar(size); this.scene.add(s); this.puffs.push({ s, life: 260 });
   }
 
+  /** screen position of a world point (for damage numbers) */
+  project(x: number, y: number, z: number) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, behind: v.z > 1 };
+  }
+  playerPos(id: number) { const v = this.players.get(id); return v ? v.g.position : null; }
+
   /** victim hit puff at the victim's rendered position */
   hitPuff(id: number, head: boolean) {
     const v = this.players.get(id); if (!v) return;
+    v.hitT = 140; v.flinch = head ? 1 : 0.6;
+    this.sparksAt(new THREE.Vector3(v.g.position.x, v.g.position.y + (head ? 1.65 : 1.15), v.g.position.z), new THREE.Vector3(0, 0.5, 0), head ? 16 : 10);
     this.puff({ x: v.g.position.x, y: v.g.position.y + (head ? 1.65 : 1.15), z: v.g.position.z }, head ? 0xff4040 : 0xffd0c0, head ? 0.6 : 0.45);
   }
 
@@ -301,7 +316,7 @@ export class Renderer {
     this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xb8ad98, 0.3);
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
-    this.recoilV += 0.9; this.shake = Math.min(1, this.shake + 0.25);
+    this.recoilV += 0.5; // short straight slide-back only: no muzzle climb, no camera shake
   }
 
   remoteShot(p: RemoteView) {
@@ -318,7 +333,7 @@ export class Renderer {
     const dt = frameMs / 1000;
     // camera shake from own fire (tiny, purely visual)
     this.shake = Math.max(0, this.shake - dt * 6);
-    const sh = this.shake * 0.004;
+    const sh = 0;
     this.camera.position.set(eye.x, eye.y, eye.z);
     this.camera.rotation.set(pitch + (Math.random() - 0.5) * sh, yaw + (Math.random() - 0.5) * sh, 0);
 
@@ -334,9 +349,11 @@ export class Renderer {
     this.lastYaw = yaw; this.lastPitch = pitch;
     const rf = this.view.reloadFrac, rdip = rf > 0 ? Math.sin(rf * Math.PI) : 0;
     const g = this.gun;
-    g.position.set(this.swayX + Math.sin(this.bobT) * 0.012 * (sp + 0.15), -this.swayY + Math.abs(Math.cos(this.bobT)) * 0.012 * (sp + 0.15) - rdip * 0.12, this.recoil * 0.05);
-    g.rotation.set(this.recoil * 0.12 + rdip * 0.5, this.swayX * 1.5, rdip * 0.6);
-    this.gunRoot.visible = alive;
+    g.position.set(this.swayX + Math.sin(this.bobT) * 0.012 * (sp + 0.15), -this.swayY + Math.abs(Math.cos(this.bobT)) * 0.012 * (sp + 0.15) - rdip * 0.12, this.recoil * 0.025);
+    g.rotation.set(rdip * 0.5, this.swayX * 1.5, rdip * 0.6);
+    this.gunRoot.visible = alive && this.zoom < 0.7;
+    const fov = this.baseFov + (this.scopeFov - this.baseFov) * this.zoom;
+    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     if (this.flashLife > 0) { this.flashLife -= frameMs; if (this.flashLife <= 0) this.vmFlash.visible = false; }
     if (this.muzzleLight) this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - frameMs * 0.2);
 

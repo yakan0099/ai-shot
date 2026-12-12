@@ -1,0 +1,18 @@
+import { chromium, devices } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = []; p.on('pageerror', e => errs.push(String(e)));
+await p.goto('file:///root/ai-shot/dist/standalone.html'); await p.click('#play'); await p.waitForTimeout(1500);
+await p.evaluate(() => { const a = window.__aishot; a.input.yaw = -1.5; });
+await p.mouse.move(640, 360); await p.mouse.down({ button: 'right' }); await p.waitForTimeout(600);
+const z = await p.evaluate(() => ({ zoom: window.__aishot.r.zoom.toFixed(2), fov: window.__aishot.r.camera.fov.toFixed(1), sens: window.__aishot.input.zoomScale.toFixed(2) }));
+await p.screenshot({ path: '/tmp/scope-pc.png' }); await p.mouse.up({ button: 'right' }); await p.waitForTimeout(500);
+const z2 = await p.evaluate(() => window.__aishot.r.camera.fov.toFixed(1));
+console.log('pc scoped', z, 'after release fov', z2);
+const m = await b.newPage({ ...devices['Pixel 7'], viewport: { width: 915, height: 412 }, isMobile: true, hasTouch: true });
+await m.goto('file:///root/ai-shot/dist/standalone.html'); await m.click('#play'); await m.waitForTimeout(1500);
+const box = await m.locator('#scopebtn').boundingBox(); await m.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2); await m.waitForTimeout(600);
+console.log('mobile zoom', await m.evaluate(() => window.__aishot.r.zoom.toFixed(2)));
+await m.screenshot({ path: '/tmp/scope-m.png' });
+console.log('errors', errs);
+await b.close();

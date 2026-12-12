@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+await p.goto('file:///root/ai-shot/dist/standalone.html'); await p.selectOption('#ping', '0'); await p.click('#play'); await p.waitForTimeout(1000);
+await p.evaluate(() => { const a = window.__aishot; window.__c = []; a.net.onCorrection = (i) => window.__c.push({ err: i.err, ack: i.ack, atAck: i.atAck, self: i.self, pend: i.pending }); });
+await p.keyboard.down('w'); await p.mouse.move(640,360); await p.mouse.down();
+await p.waitForTimeout(8000);
+const c = await p.evaluate(() => window.__c.slice(0, 3));
+console.log(JSON.stringify(c, null, 1).slice(0, 2500));
+await b.close();

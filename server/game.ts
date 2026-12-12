@@ -109,7 +109,7 @@ export class Game {
         if (!Number.isFinite(i.yaw) || !Number.isFinite(i.pitch) || !Number.isFinite(i.viewTick)) continue;
         p.queue.push(i);
       }
-      if (p.queue.length > 30) p.queue.splice(0, p.queue.length - 30);
+      if (p.queue.length > 120) p.queue.splice(0, p.queue.length - 120); // only drop after a >2s stall
     } else if (m.t === C_PING) {
       p.send?.(encodePong(m.time, this.tick));
     } else if (m.t === C_HELLO) {
@@ -131,9 +131,9 @@ export class Game {
       p.fired = false;
       if (p.bot) { p.queue.push(p.bot.think(this, p)); }
       // Input budget: 1 input per tick on average, bursts allowed after network jitter (anti speed-hack).
-      p.budget = Math.min(p.budget + 1, 30);
+      p.budget = Math.min(p.budget + 1, 60);
       let n = 0;
-      while (p.queue.length && p.budget >= 1 && n < 8) {
+      while (p.queue.length && p.budget >= 1 && n < 12) {
         const inp = p.queue.shift()!;
         p.budget -= 1; n++;
         p.lastSeq = inp.seq;

@@ -7,9 +7,12 @@ export class InputState {
   joyX = 0; joyY = 0; // -1..1
   sens = 0.0022; touchSens = 0.0055;
   locked = false; isTouch = false;
+  scope = false; 
+  /** look sensitivity multiplier (lower while zoomed so aim stays controllable) */
+  zoomScale = 1;
   private dragLook = false;
 
-  constructor(private el: HTMLElement, private ui: { joyBase: HTMLElement; joyKnob: HTMLElement; fireBtn: HTMLElement; jumpBtn: HTMLElement; reloadBtn: HTMLElement; touchLayer: HTMLElement }) {
+  constructor(private el: HTMLElement, private ui: { joyBase: HTMLElement; joyKnob: HTMLElement; fireBtn: HTMLElement; jumpBtn: HTMLElement; reloadBtn: HTMLElement; scopeBtn: HTMLElement; touchLayer: HTMLElement }) {
     this.isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     const saved = Number(localStorage.getItem('aishot.sens'));
     if (saved > 0) this.sens = saved;
@@ -17,7 +20,7 @@ export class InputState {
     if (ts > 0) this.touchSens = ts;
     addEventListener('keydown', (e) => { this.keys.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.mouseFire = false; });
+    addEventListener('blur', () => { this.keys.clear(); this.mouseFire = false; this.scope = false; });
     el.addEventListener('mousedown', (e) => {
       if (this.isTouchEvent) return;
       if (!this.locked) {
@@ -25,8 +28,9 @@ export class InputState {
         this.dragLook = true;
       }
       if (e.button === 0) this.mouseFire = true;
+      if (e.button === 2) this.scope = true;
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseFire = false; this.dragLook = false; });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseFire = false; if (e.button === 2) this.scope = false; this.dragLook = false; });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === el; });
     addEventListener('mousemove', (e) => {
       if (this.isTouchEvent) return;
@@ -38,13 +42,16 @@ export class InputState {
   private isTouchEvent = false;
 
   look(dx: number, dy: number) {
+    dx *= this.zoomScale; dy *= this.zoomScale;
     this.yaw -= dx; this.pitch -= dy;
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
     if (this.yaw > Math.PI) this.yaw -= 2 * Math.PI; else if (this.yaw < -Math.PI) this.yaw += 2 * Math.PI;
   }
 
   private setupTouch() {
-    const { joyBase, joyKnob, fireBtn, jumpBtn, reloadBtn, touchLayer } = this.ui;
+    const { joyBase, joyKnob, fireBtn, jumpBtn, reloadBtn, scopeBtn, touchLayer } = this.ui;
+    // scope: tap to toggle on mobile
+    scopeBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.scope = !this.scope; scopeBtn.classList.toggle('on', this.scope); });
     type T = { kind: 'joy' | 'look' | 'fire' | 'jump' | 'reload'; x: number; y: number; ox: number; oy: number };
     const active = new Map<number, T>();
     const R = 55;

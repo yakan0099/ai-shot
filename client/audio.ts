@@ -43,8 +43,10 @@ export function sfxShot(dist = 0, pan = 0) {
 }
 export function sfxHit(head: boolean) {
   if (!ctx) return; const t = ctx.currentTime; const o = out(0);
-  if (head) { tone(o, t, 1900, 1800, 0.12, 0.25, 'triangle'); tone(o, t + 0.04, 2600, 2500, 0.16, 0.18, 'sine'); }
-  else tone(o, t, 1150, 1000, 0.06, 0.22, 'triangle');
+  // impact "thwack" + confirm tick
+  tone(o, t, 220, 70, 0.09, 0.45); noise(o, t, 0.06, 0.35, 'bandpass', 1600, 1.5);
+  if (head) { tone(o, t, 1900, 1800, 0.14, 0.3, 'triangle'); tone(o, t + 0.05, 2700, 2600, 0.2, 0.22, 'sine'); }
+  else tone(o, t + 0.01, 1250, 1100, 0.07, 0.28, 'triangle');
 }
 export function sfxKill() {
   if (!ctx) return; const t = ctx.currentTime; const o = out(0);
