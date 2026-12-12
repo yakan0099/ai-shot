@@ -91,6 +91,12 @@ body.killcam #rl,body.killcam #rldone{display:none!important}
 #feed{position:fixed;right:10px;top:8px;font-size:13px;text-align:right;z-index:7}
 #feed div{background:rgba(0,0,0,.5);padding:4px 9px;border-radius:5px;margin-bottom:3px;animation:fi .2s}#feed .mine{background:rgba(255,210,63,.25);outline:1px solid rgba(255,210,63,.7)}
 #feed i{font-style:normal;opacity:.7;font-size:11px;margin:0 3px}@keyframes fi{from{transform:translateX(20px);opacity:0}}
+#skull{position:fixed;left:50%;top:21%;transform:translate(-50%,-50%);pointer-events:none;z-index:8;opacity:0;text-align:center}
+#skull svg{width:96px;height:96px;filter:drop-shadow(0 0 14px rgba(255,40,30,.9)) drop-shadow(0 3px 3px #000)}
+#skull b{display:block;font:400 34px "Black Han Sans",sans-serif;color:#ff3b30;letter-spacing:2px;text-shadow:0 0 10px rgba(255,60,40,.8),0 3px 3px #000;margin-top:-4px}
+#skull.show{animation:sk 1.6s cubic-bezier(.2,1.6,.4,1)}
+@keyframes sk{0%{opacity:0;transform:translate(-50%,-50%) scale(2.6) rotate(-12deg)}12%{opacity:1;transform:translate(-50%,-50%) scale(.92) rotate(4deg)}20%{transform:translate(-50%,-50%) scale(1.06) rotate(-2deg)}28%{transform:translate(-50%,-50%) scale(1) rotate(0)}75%{opacity:1}100%{opacity:0;transform:translate(-50%,-62%) scale(.9)}}
+.skw{position:fixed;left:0;top:0;width:44px;height:44px;pointer-events:none;z-index:7;will-change:transform;filter:drop-shadow(0 0 6px rgba(255,40,30,.9))}
 #killnote{position:fixed;left:50%;top:63%;transform:translateX(-50%);font-size:22px;font-weight:800;opacity:0;pointer-events:none;z-index:7;text-shadow:0 2px 6px #000;white-space:nowrap}
 #killnote.show{animation:kn 1.4s ease-out}#killnote.head{color:#ff6b61}#killnote.streak{color:#ffd23f;font-size:28px}
 @keyframes kn{0%{opacity:0;transform:translateX(-50%) scale(1.5)}10%{opacity:1;transform:translateX(-50%) scale(1)}75%{opacity:1}100%{opacity:0}}
@@ -150,7 +156,7 @@ body.touch #feed{font-size:11px;top:auto;bottom:calc(260px + env(safe-area-inset
 </div>
 <div id="hud">
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hz"></div><div id="hitmark"></div><div id="dmg"></div><div id="scope"><i></i></div><div id="kc"><div class="bar top"><span class="tag">KILL CAM</span><span id="kcteam"></span></div><div class="bar bot"><div id="kcname"></div><button id="kcskip">건너뛰기</button></div><div id="kcslow">◀◀ SLOW</div></div><div id="kcflash"></div><div id="rl"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="bg"/><circle cx="50" cy="50" r="44" class="fg" id="rlfg"/></svg><div id="rltxt"></div></div><div id="rldone">장전 완료</div><div id="dmgedge"></div><div id="lowhp"></div>
-  <div id="stats"></div><div id="feed"></div><div id="killnote"></div>
+  <div id="stats"></div><div id="feed"></div><div id="killnote"></div><div id="skull"><svg viewBox="0 0 64 64"><path fill="#fff" d="M32 4C17 4 7 14 7 28c0 8 4 13 8 16v8c0 2 2 4 4 4h4v-5h4v5h10v-5h4v5h4c2 0 4-2 4-4v-8c4-3 8-8 8-16C57 14 47 4 32 4z"/><circle cx="21" cy="29" r="7" fill="#c3121b"/><circle cx="43" cy="29" r="7" fill="#c3121b"/><path fill="#c3121b" d="M32 36l-5 8h10z"/></svg><b>HEADSHOT!</b></div>
   <div id="hpbox"><div id="hp" class="num">100</div><div id="hpbarw"><div id="hpbar"></div></div><div id="kd"></div></div>
   <div id="ammobox"><div id="ammo" class="num">30</div><div id="rbw"><div id="reloadbar"></div></div></div>
   <div id="dead"><div>사망</div><div class="s" id="killer"></div><div class="s">리스폰까지 <span id="respawn" class="num"></span>초</div></div>

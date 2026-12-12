@@ -66,3 +66,20 @@ export function sfxReload() {
 export function sfxEmpty() {
   if (!ctx) return; noise(out(0.2), ctx.currentTime, 0.03, 0.3, 'bandpass', 3500, 4);
 }
+
+/** Headshot kill: heavy impact + bell + announcer voice "헤드샷!" (browser speech, Korean if available). */
+let koVoice: SpeechSynthesisVoice | null | undefined;
+export function sfxHeadshotKill() {
+  if (ctx) {
+    const t = ctx.currentTime; const o = out(0);
+    tone(o, t, 90, 40, 0.35, 0.7); noise(o, t, 0.12, 0.5, 'lowpass', 900);
+    tone(o, t + 0.02, 1320, 1320, 0.5, 0.18, 'sine'); tone(o, t + 0.02, 1980, 1980, 0.35, 0.1, 'sine');
+  }
+  try {
+    const ss = window.speechSynthesis; if (!ss) return;
+    if (koVoice === undefined) { const vs = ss.getVoices(); koVoice = vs.find(v => /^ko/i.test(v.lang)) ?? null; if (!vs.length) koVoice = undefined; }
+    ss.cancel();
+    const u = new SpeechSynthesisUtterance('헤드샷!'); u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice;
+    u.rate = 1.2; u.pitch = 0.6; u.volume = 1; ss.speak(u);
+  } catch { /* no speech support: sound effect only */ }
+}

@@ -9,7 +9,7 @@ import { InputState } from './input';
 import { Renderer } from './render';
 import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
-import { initAudio, sfxEmpty, sfxHit, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
+import { initAudio, sfxEmpty, sfxHit, sfxHeadshotKill, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -74,6 +74,14 @@ async function start(mode: 'local' | 'online') {
     const k = $('killnote'); k.textContent = text; k.className = 'show ' + cls; void k.offsetWidth;
     clearTimeout((k as any)._t); (k as any)._t = setTimeout(() => (k.className = ''), 1400);
   };
+  const SKULL_SVG = $('skull').querySelector('svg')!.outerHTML;
+  const skulls: { el: HTMLElement; id: number; t: number }[] = [];
+  /** headshot kill: big skull + "HEADSHOT!" in the middle, a skull over the victim's head, and the voice line */
+  const headshotFx = (victim: number) => {
+    const k = $('skull'); k.className = ''; void k.offsetWidth; k.className = 'show';
+    const el = document.createElement('div'); el.className = 'skw'; el.innerHTML = SKULL_SVG; $('hud').appendChild(el); skulls.push({ el, id: victim, t: 0 });
+    sfxHeadshotKill();
+  };
   net.onEvent = (e) => {
     if (e.type === EV_HIT) {
       if (e.a === net.id) {
@@ -90,11 +98,11 @@ async function start(mode: 'local' | 'online') {
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
       const tc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'; // my team blue, enemy red
-      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '헤드샷' : '처치'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
+      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '💀 헤드샷' : '처치'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
-      if (e.a === net.id) { sfxKill(); streak++; killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
+      if (e.a === net.id) { if (e.c) headshotFx(e.b); else sfxKill(); streak++; killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
       if (e.b === net.id) { streak = 0; $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
     }
   };
@@ -118,7 +126,7 @@ async function start(mode: 'local' | 'online') {
         { const sh = killcam?.view().find(q => q.id === e.a); r.hitPuff(e.b, !!e.c, sh); }
         if (killcam && e.a === killcam.killer) { const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show'; sfxHit(!!e.c); dmgNumber(e.b, e.c ? HEAD_DMG : BODY_DMG, !!e.c); }
       },
-      finalKill: (e) => { sfxKill(); killNote(e.c ? '헤드샷 결정타!' : '결정타!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
+      finalKill: (e) => { if (e.c) headshotFx(e.b); else sfxKill(); killNote(e.c ? '헤드샷 결정타!' : '결정타!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
     });
     document.body.classList.add('killcam');
     $('kc').style.display = 'block';
@@ -167,6 +175,16 @@ async function start(mode: 'local' | 'online') {
       n.el.style.display = sp.behind ? 'none' : 'block';
       n.el.style.transform = `translate(${sp.x + n.dx}px, ${sp.y - 16 - n.t * 0.06}px) translate(-50%, -100%) scale(${n.t < 80 ? 1.5 - n.t / 160 : 1})`;
       n.el.style.opacity = String(n.t < 450 ? 1 : 1 - (n.t - 450) / 250);
+    }
+    for (let i = skulls.length - 1; i >= 0; i--) {
+      const q = skulls[i]; q.t += dt;
+      const pos = r.playerPos(q.id);
+      if (!pos || q.t > 1400) { q.el.remove(); skulls.splice(i, 1); continue; }
+      const sp = r.project(pos.x, pos.y + 1.85, pos.z);
+      q.el.style.display = sp.behind ? 'none' : 'block';
+      const sc = q.t < 120 ? 1.8 - q.t / 150 : 1;
+      q.el.style.transform = `translate(${sp.x}px, ${sp.y - 58 - q.t * 0.03}px) translate(-50%, -100%) scale(${sc})`;
+      q.el.style.opacity = String(q.t < 1000 ? 1 : 1 - (q.t - 1000) / 400);
     }
     const hp = net.self?.health ?? 100;
     ($('lowhp') as HTMLElement).style.opacity = net.self?.alive !== false && hp <= 30 ? String(0.35 + 0.25 * Math.sin(performance.now() / 180)) : '0';
