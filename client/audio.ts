@@ -1,13 +1,22 @@
 // Procedural sound effects (no asset downloads).
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let sfxBus: GainNode | null = null;
+let vol = { master: 0.8, sfx: 1, voice: true };
+/** live volume settings (master, effects, announcer voice on/off) */
+export function setVolumes(m: number, fx: number, voice: boolean) {
+  vol = { master: m, sfx: fx, voice };
+  if (master && ctx) master.gain.setTargetAtTime(m, ctx.currentTime, 0.02);
+  if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(fx, ctx.currentTime, 0.02);
+}
 let noiseBuf: AudioBuffer | null = null;
 
 export function initAudio() {
   if (ctx) { ctx.resume().catch(() => {}); return; }
   try {
     ctx = new AudioContext();
-    master = ctx.createGain(); master.gain.value = 0.8;
+    master = ctx.createGain(); master.gain.value = vol.master;
+    sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
     const comp = ctx.createDynamicsCompressor(); master.connect(comp).connect(ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -15,7 +24,7 @@ export function initAudio() {
 }
 
 function out(pan: number) {
-  const p = ctx!.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(master!); return p;
+  const p = ctx!.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(sfxBus!); return p;
 }
 function noise(dest: AudioNode, t: number, dur: number, vol: number, type: BiquadFilterType, freq: number, q = 0.7) {
   const s = ctx!.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 0.8 + Math.random() * 0.4;
@@ -96,11 +105,11 @@ export function sfxHeadshotKill() {
     tone(o, t + 0.02, 1320, 1320, 0.55, 0.16, 'sine'); tone(o, t + 0.02, 1980, 1980, 0.4, 0.09, 'sine');
   }
   try {
-    const ss = window.speechSynthesis; if (!ss) return;
+    const ss = window.speechSynthesis; if (!ss || !vol.voice || vol.master <= 0) return;
     voicePick ??= pickVoice(); if (!voicePick) return;
     ss.cancel();
     const u = new SpeechSynthesisUtterance(voicePick.text); u.lang = voicePick.lang; if (voicePick.v) u.voice = voicePick.v;
-    u.rate = voicePick.rate; u.pitch = voicePick.pitch; u.volume = 1; ss.speak(u);
+    u.rate = voicePick.rate; u.pitch = voicePick.pitch; u.volume = Math.min(1, vol.master * 1.25); ss.speak(u);
   } catch { /* no speech support: sound effect only */ }
 }
 
@@ -111,3 +120,39 @@ export function sfxDeath() {
   tone(o, t + 0.05, 220, 55, 1.6, 0.25, 'sawtooth');
   for (const k of [0.75, 1.45]) { tone(o, t + k, 60, 40, 0.12, 0.7); tone(o, t + k + 0.16, 55, 38, 0.12, 0.5); }
 }
+
+// ---- interaction sounds ----
+export function sfxJump() { if (!ctx) return; const t = ctx.currentTime, o = out(0); noise(o, t, 0.08, 0.25, 'bandpass', 600, 1.5); tone(o, t, 180, 120, 0.08, 0.12); }
+export function sfxLand(hard: number) { if (!ctx) return; const t = ctx.currentTime, o = out(0); const v = 0.25 + 0.5 * Math.min(1, hard); noise(o, t, 0.12, v, 'lowpass', 500); tone(o, t, 90, 50, 0.12, v * 0.6); }
+export function sfxScope(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0.15); noise(o, t, 0.05, 0.25, 'bandpass', on ? 3200 : 2200, 4); tone(o, t, on ? 900 : 700, on ? 1300 : 500, 0.06, 0.05, 'triangle'); }
+export function sfxUi(kind: 'click' | 'hover' | 'open' | 'close' = 'click') {
+  if (!ctx) return; const t = ctx.currentTime, o = out(0);
+  if (kind === 'hover') tone(o, t, 1500, 1500, 0.03, 0.04, 'sine');
+  else if (kind === 'open') { tone(o, t, 500, 800, 0.1, 0.12, 'triangle'); tone(o, t + 0.06, 800, 1100, 0.1, 0.08, 'triangle'); }
+  else if (kind === 'close') { tone(o, t, 900, 600, 0.1, 0.1, 'triangle'); }
+  else { tone(o, t, 1100, 900, 0.05, 0.12, 'square'); noise(o, t, 0.02, 0.1, 'highpass', 4000); }
+}
+export function sfxRespawn() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 300, 600, 0.25, 0.12, 'sine'); tone(o, t + 0.08, 450, 900, 0.25, 0.1, 'sine'); noise(o, t, 0.3, 0.12, 'highpass', 3000); }
+export function sfxReloadDone() { if (!ctx) return; const t = ctx.currentTime, o = out(0.2); noise(o, t, 0.05, 0.5, 'bandpass', 2600, 3); tone(o, t + 0.03, 1600, 1600, 0.05, 0.08, 'square'); }
+/** bullet hitting a surface (own shots) */
+export function sfxImpact(dist: number, metal = false) {
+  if (!ctx) return; const t = ctx.currentTime + Math.min(0.2, dist / 340), o = out(0); const v = 0.25 * Math.max(0.15, 1 - dist / 60);
+  noise(o, t, 0.06, v, 'bandpass', metal ? 3500 : 1400, metal ? 6 : 1.5);
+  if (metal) tone(o, t, 2400 + Math.random() * 800, 1800, 0.12, v * 0.3, 'sine');
+}
+/** enemy bullet passing close by */
+export function sfxWhiz(pan: number) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan);
+  const s = ctx.createBufferSource(); s.buffer = noiseBuf; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
+  f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(1400, t + 0.16);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.17);
+  s.connect(f).connect(g).connect(o); s.start(t); s.stop(t + 0.2);
+}
+export function sfxHeartbeat() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 65, 45, 0.11, 0.55); tone(o, t + 0.17, 60, 42, 0.11, 0.4); }
+export function sfxStreak(n: number) { if (!ctx) return; const t = ctx.currentTime, o = out(0); for (let i = 0; i < Math.min(5, n); i++) tone(o, t + i * 0.07, 700 + i * 150, 700 + i * 150, 0.09, 0.12, 'triangle'); }
+export function sfxWin() { if (!ctx) return; const t = ctx.currentTime, o = out(0); [523, 659, 784, 1047].forEach((f, i) => tone(o, t + i * 0.12, f, f, 0.35, 0.18, 'triangle')); }
+export function sfxLose() { if (!ctx) return; const t = ctx.currentTime, o = out(0); [392, 330, 262].forEach((f, i) => tone(o, t + i * 0.18, f, f * 0.98, 0.45, 0.16, 'sawtooth')); }
+export function sfxWhoosh() { if (!ctx) return; const t = ctx.currentTime, o = out(0); const s = ctx.createBufferSource(); s.buffer = noiseBuf; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3000, t + 0.4); const g = ctx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.45, t + 0.25); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5); s.connect(f).connect(g).connect(o); s.start(t); s.stop(t + 0.55); }
+/** someone else's footstep, positioned */
+export function sfxStepAt(dist: number, pan: number) { if (!ctx || dist > 25) return; const t = ctx.currentTime; noise(out(pan), t, 0.07, 0.12 * (1 - dist / 25), 'bandpass', 300 + Math.random() * 100, 1.2); }
+export function sfxCountdown(final: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, final ? 1320 : 880, final ? 1320 : 880, final ? 0.4 : 0.12, 0.15, 'square'); }

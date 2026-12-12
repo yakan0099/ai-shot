@@ -9,6 +9,23 @@ export class BotBrain {
   seq = 0; target = -1; reaction = 0; strafe = 1; strafeT = 0; wx = 0; wz = 0; wanderT = 0; stuckT = 0;
   wobble = Math.random() * 100; skill = 0.4 + Math.random() * 0.4; burst = 0; pause = 0;
   lastX = 0; lastZ = 0;
+  /** shooting-range target: never shoots; faces the player; optionally strafes around its anchor */
+  dummy: { ax: number; az: number; strafe: boolean } | null = null;
+
+  private thinkDummy(g: Game, p: SPlayer): Input {
+    const s = p.state; let buttons = 0; let yaw = p.yaw;
+    const me = [...g.players.values()].find(o => !o.bot);
+    if (me) yaw = Math.atan2(-(me.state.x - s.x), -(me.state.z - s.z));
+    if (this.dummy!.strafe && p.alive) {
+      // strafe left/right within ~2.2m of the anchor, changing direction at random moments
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw); // right vector for this yaw
+      const off = (s.x - this.dummy!.ax) * rx + (s.z - this.dummy!.az) * rz;
+      if (--this.strafeT <= 0) { this.strafe = Math.random() < 0.5 ? -1 : 1; this.strafeT = 30 + Math.random() * 60; }
+      if (off > 2.2) this.strafe = -1; else if (off < -2.2) this.strafe = 1;
+      buttons |= this.strafe > 0 ? BTN.RIGHT : BTN.LEFT;
+    }
+    return { seq: ++this.seq, buttons, yaw, pitch: 0, viewTick: g.tick - 1 };
+  }
 
   private visible(g: Game, p: SPlayer, o: SPlayer) {
     const e = [p.state.x, p.state.y + EYE_HEIGHT, p.state.z];
@@ -19,6 +36,7 @@ export class BotBrain {
   }
 
   think(g: Game, p: SPlayer): Input {
+    if (this.dummy) return this.thinkDummy(g, p);
     let buttons = 0;
     const s = p.state;
     let yaw = p.yaw, pitch = p.pitch;

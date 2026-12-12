@@ -9,6 +9,8 @@ import { InputState } from './input';
 import { Renderer } from './render';
 import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
+import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
+import { settings, onSettings, buildSettingsUI } from './settings';
 import { initAudio, sfxEmpty, sfxHit, sfxDeath, sfxHeadshotKill, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -24,12 +26,12 @@ const PRESETS: Record<string, LinkParams> = {
 
 // ---------- transports ----------
 declare const __WORKER_SRC__: string;
-function localTransport(params: LinkParams, name: string) {
+function localTransport(params: LinkParams, name: string, range = false) {
   const w = new Worker(URL.createObjectURL(new Blob([__WORKER_SRC__], { type: 'text/javascript' })));
   const t: Transport = { send: (b) => w.postMessage({ t: 'up', b }, [b]), onMessage: null, close() { w.terminate(); } };
   w.onmessage = (e) => t.onMessage?.(e.data as ArrayBuffer);
-  w.postMessage({ t: 'init', params, name });
-  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }) };
+  w.postMessage({ t: 'init', params, name, range });
+  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }) };
 }
 
 function wsTransport(url: string): Promise<Transport> {
@@ -44,7 +46,7 @@ function wsTransport(url: string): Promise<Transport> {
 }
 
 // ---------- game ----------
-async function start(mode: 'local' | 'online') {
+async function start(mode: 'local' | 'online' | 'range') {
   const name = ($('name') as HTMLInputElement).value.trim() || '플레이어';
   localStorage.setItem('aishot.name', name);
   initAudio();
@@ -60,12 +62,65 @@ async function start(mode: 'local' | 'online') {
   let local: ReturnType<typeof localTransport> | null = null;
   let transport: Transport;
   const preset = ($('ping') as HTMLSelectElement).value;
-  if (mode === 'local') { local = localTransport(PRESETS[preset], name); transport = local.t; }
+  if (mode !== 'online') { local = localTransport(mode === 'range' ? PRESETS['0'] : PRESETS[preset], name, mode === 'range'); transport = local.t; }
   else {
     const url = window.AI_SHOT_WS || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
     transport = await wsTransport(url);
   }
+  const range = mode === 'range';
+  if (range) document.body.classList.add('range');
   const net = new ClientNet(transport, () => performance.now(), name);
+  // ---- settings (applied live) ----
+  let autoQuality = true;
+  onSettings((st) => {
+    input.sens = st.sens / 1000; input.touchSens = st.touchSens / 1000;
+    setVolumes(st.volume, st.sfx, st.voice);
+    r.baseFov = st.fov;
+    $('stats').style.display = st.stats ? '' : 'none';
+    autoQuality = st.quality === 'auto';
+    if (st.quality === 'low') { if (r.shadows) r.disableShadows(); r.setPixelRatio(Math.min(devicePixelRatio, 0.75)); onResize(); }
+    if (st.quality === 'high') { r.setPixelRatio(Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2)); onResize(); }
+  });
+  // ---- ESC pause / settings menu ----
+  let paused = false, wasLocked = false;
+  const openPause = () => {
+    if (paused) return; paused = true; sfxUi('open');
+    input.mouseFire = false; input.scope = false; input.keys.clear();
+    if (local) local.pause(true);
+    buildSettingsUI($('pset'), input.isTouch);
+    $('pnote').textContent = local ? (range ? '사격장 · 일시 정지됨' : '연습 게임 · 일시 정지됨') : '온라인 게임은 계속 진행 중입니다';
+    $('prange').textContent = range ? '메뉴로 (게임 시작하기)' : '사격장에서 감도 맞추기';
+    $('pause').style.display = 'flex';
+    if (document.pointerLockElement) document.exitPointerLock();
+  };
+  const closePause = () => {
+    if (!paused) return; paused = false; sfxUi('close');
+    $('pause').style.display = 'none';
+    if (local) { local.pause(false); net.resync(); }
+    if (!input.isTouch) { try { (canvas as any).requestPointerLock?.({ unadjustedMovement: true })?.catch?.(() => (canvas as any).requestPointerLock?.()); } catch { /* ignore */ } }
+  };
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === canvas;
+    if (wasLocked && !locked && !killcam && !paused) openPause(); // ESC releases the mouse: show the menu
+    wasLocked = locked;
+  });
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || killcam) return;
+    if (paused) closePause(); else if (!document.pointerLockElement) openPause();
+  });
+  $('presume').onclick = closePause;
+  $('menubtn').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); openPause(); });
+  $('pquit').onclick = () => { sessionStorage.removeItem('aishot.next'); location.reload(); };
+  $('prange').onclick = () => { if (range) sessionStorage.removeItem('aishot.next'); else sessionStorage.setItem('aishot.next', 'range'); location.reload(); };
+  // ---- shooting range panel ----
+  const rs = { shots: 0, hits: 0, heads: 0, kills: 0 };
+  const rangeStats = () => { $('rstat').innerHTML = `사격 <b>${rs.shots}</b> · 명중률 <b>${rs.shots ? Math.round(100 * rs.hits / rs.shots) : 0}%</b> · 헤드샷 <b>${rs.hits ? Math.round(100 * rs.heads / rs.hits) : 0}%</b> · 처치 <b>${rs.kills}</b>`; };
+  if (range) {
+    buildSettingsUI($('rset'), input.isTouch, ['sens', 'touchSens', 'scopeSens', 'fov', 'assist']);
+    $('rreset').onclick = () => { rs.shots = rs.hits = rs.heads = rs.kills = 0; rangeStats(); };
+    $('rgo').onclick = () => { sessionStorage.removeItem('aishot.next'); location.reload(); };
+    rangeStats();
+  }
   if (input.isTouch && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
 
   const nameOf = (id: number) => id === net.id ? '나' : (net.roster.get(id)?.name ?? `#${id}`);
@@ -85,6 +140,7 @@ async function start(mode: 'local' | 'online') {
   net.onEvent = (e) => {
     if (e.type === EV_HIT) {
       if (e.a === net.id) {
+        rs.hits++; if (e.c) rs.heads++; if (range) rangeStats();
         const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show';
         sfxHit(!!e.c);
         dmgNumber(e.b, e.c ? HEAD_DMG : BODY_DMG, !!e.c);
@@ -102,7 +158,7 @@ async function start(mode: 'local' | 'online') {
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
-      if (e.a === net.id) { if (e.c) headshotFx(e.b); else sfxKill(); streak++; killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
+      if (e.a === net.id) { rs.kills++; if (range) rangeStats(); if (e.c) headshotFx(e.b); else sfxKill(); streak++; if (streak >= 2) setTimeout(() => sfxStreak(streak), 700); killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
       if (e.b === net.id) { streak = 0; if (!killcam) startDeath(); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
     }
   };
@@ -138,7 +194,7 @@ async function start(mode: 'local' | 'online') {
       },
       finalKill: (e) => { if (e.c) headshotFx(e.b); else sfxKill(); killNote(e.c ? '헤드샷 결정타!' : '결정타!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
     });
-    document.body.classList.add('killcam');
+    document.body.classList.add('killcam'); sfxWhoosh();
     $('kc').style.display = 'block';
     const rc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r';
     $('kcname').innerHTML = `<b class="${rc(k.a)}">${esc(nameOf(k.a))}</b> → <span class="${rc(k.b)}">${esc(nameOf(k.b))}</span>`;
@@ -206,7 +262,26 @@ async function start(mode: 'local' | 'online') {
     const me = net.pred, dx = p.x - me.x, dz = p.z - me.z;
     const rel = Math.atan2(-dx, -dz) - input.yaw;
     sfxShot(Math.hypot(dx, dz), -Math.sin(rel));
+    // enemy bullet passing close to my head: whiz
+    if (p.team !== net.myTeam && alive0()) {
+      const o = [p.x, p.y + EYE_HEIGHT, p.z], d = aimDir(p.yaw, p.pitch), h = [me.x - o[0], me.y + EYE_HEIGHT - o[1], me.z - o[2]];
+      const t = h[0] * d[0] + h[1] * d[1] + h[2] * d[2];
+      if (t > 2) { const miss = Math.hypot(h[0] - d[0] * t, h[1] - d[1] * t, h[2] - d[2] * t); if (miss < 1.6 && miss > 0.25 && raycastMap(o, d, t) >= t) sfxWhiz(-Math.sin(rel)); }
+    }
   };
+  // remote footsteps (positioned), respawn, round result sounds
+  const stepMem = new Map<number, { x: number; z: number; acc: number }>();
+  const remoteSteps = (list: { id: number; x: number; y: number; z: number; alive: boolean }[]) => {
+    const me = net.pred;
+    for (const q of list) {
+      const m = stepMem.get(q.id); if (!m) { stepMem.set(q.id, { x: q.x, z: q.z, acc: 0 }); continue; }
+      const mv = Math.hypot(q.x - m.x, q.z - m.z); m.x = q.x; m.z = q.z;
+      if (!q.alive || mv > 1) continue;
+      m.acc += mv; if (m.acc > 2.3) { m.acc = 0; const dx = q.x - me.x, dz = q.z - me.z; sfxStepAt(Math.hypot(dx, dz), -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); }
+    }
+  };
+  net.onRespawn = (yaw) => { input.yaw = yaw; input.pitch = 0; if (started) sfxRespawn(); started = true; };
+  let started = false, lastWinner = 0, hbT = 0, wasGround = true, lastVy = 0, wantScopePrev = false;
   let lastReload = 0, stepAcc = 0, wasEmptyClick = 0;
 
   let acc = 0, last = performance.now();
@@ -227,7 +302,10 @@ async function start(mode: 'local' | 'online') {
     remotesNow = new Map(remotes.map(p => [p.id, p]));
 
     // fire-held aim assist (tracks the enemy nearest the crosshair)
-    if (!killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
+    remoteSteps(remotes);
+    if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
+    hbT -= dt; if (alive0() && (net.self?.health ?? 100) <= 30 && hbT <= 0 && !killcam) { sfxHeartbeat(); hbT = 900; }
+    if (settings.assist && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
       const sp = net.selfRenderPos(acc / TICK_MS);
       const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
       if (a) { input.yaw = a.yaw; input.pitch = a.pitch; }
@@ -236,11 +314,17 @@ async function start(mode: 'local' | 'online') {
     let ticks = 0;
     while (acc >= TICK_MS && ticks < 6) {
       acc -= TICK_MS; ticks++;
-      const fired = net.tickInput(killcam ? 0 : input.buttons(), input.yaw, input.pitch);
+      if (paused && local) continue; // practice/range: simulation is paused too
+      const fired = net.tickInput(killcam || paused ? 0 : input.buttons(), input.yaw, input.pitch);
       if (fired) {
-        r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
-        sfxShot(0, 0.15);
+        const dist = r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
+        sfxShot(0, 0.15); sfxImpact(dist); rs.shots++; if (range) rangeStats();
       }
+      // jump / land
+      const g = net.pred.onGround;
+      if (wasGround && !g && net.pred.vy > 1 && alive0()) sfxJump();
+      if (!wasGround && g && alive0()) sfxLand(Math.min(1, -lastVy / 12));
+      wasGround = g; lastVy = net.pred.vy;
       const rl = net.pred.reload;
       if (rl === RELOAD_TICKS - 1 && lastReload !== rl) sfxReload();
       if (rl === 0 && net.pred.ammo === 0 && (input.buttons() & BTN.FIRE) && performance.now() - wasEmptyClick > 300) { sfxEmpty(); wasEmptyClick = performance.now(); }
@@ -270,11 +354,12 @@ async function start(mode: 'local' | 'online') {
     }
     if (!killcam) {
     // scope: smooth zoom; can't stay scoped while reloading or dead
-      const wantScope = input.scope && alive && net.pred.reload === 0;
+      const wantScope = input.scope && alive && net.pred.reload === 0 && !paused;
+      if (wantScope !== wantScopePrev) { sfxScope(wantScope); wantScopePrev = wantScope; }
       r.zoom += ((wantScope ? 1 : 0) - r.zoom) * Math.min(1, dt / 70);
       if (r.zoom < 0.002) r.zoom = 0;
       const fovNow = r.baseFov + (r.scopeFov - r.baseFov) * r.zoom;
-      input.zoomScale = Math.tan(fovNow * Math.PI / 360) / Math.tan(r.baseFov * Math.PI / 360); // same on-screen feel at any zoom
+      input.zoomScale = Math.tan(fovNow * Math.PI / 360) / Math.tan(r.baseFov * Math.PI / 360) * (1 + (settings.scopeSens - 1) * r.zoom); // same feel at any zoom, times the scope multiplier
       $('scope').style.opacity = String(Math.max(0, (r.zoom - 0.6) / 0.4));
       $('cross').style.opacity = r.zoom > 0.6 ? '0' : '1';
       if (!alive || net.pred.reload > 0) { $('scopebtn').classList.remove('on'); if (input.isTouch) input.scope = false; }
@@ -335,13 +420,14 @@ async function start(mode: 'local' | 'online') {
         ($('rlfg') as unknown as SVGElement).style.strokeDashoffset = String(276.5 * (1 - Math.max(0, Math.min(1, frac))));
         $('rltxt').textContent = `재장전 ${(Math.max(0, rl - acc / TICK_MS) * TICK_MS / 1000).toFixed(1)}초`;
       } else el.style.display = 'none';
-      if (prevReload > 0 && rl === 0 && alive0() && net.pred.ammo > 0) { const d = $('rldone'); d.className = ''; void d.offsetWidth; d.className = 'show'; }
+      if (prevReload > 0 && rl === 0 && alive0() && net.pred.ammo > 0) { const d = $('rldone'); d.className = ''; void d.offsetWidth; d.className = 'show'; sfxReloadDone(); }
       prevReload = rl;
     }
     // fps + dynamic resolution
     fpsFrames++; frameAvg += (dt - frameAvg) * 0.05;
     if (now - fpsT >= 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
     if (frameAvg > 19) { lowT += dt; highT = 0; } else if (frameAvg < 12) { highT += dt; lowT = 0; } else { lowT = highT = 0; }
+    if (!autoQuality) { lowT = highT = 0; }
     if (lowT > 1500 && r.shadows) { r.disableShadows(); lowT = 0; } // drop shadows first, then resolution
     else if (lowT > 2000 && r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.2)); onResize(); lowT = 0; }
     if (highT > 5000 && r.pixelRatio < Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2)) { r.setPixelRatio(r.pixelRatio + 0.1); onResize(); highT = 0; }
@@ -387,10 +473,14 @@ async function start(mode: 'local' | 'online') {
 
 // ---------- menu ----------
 ($('name') as HTMLInputElement).value = localStorage.getItem('aishot.name') ?? '';
-const sens = $('sens') as HTMLInputElement;
-sens.value = String(Number(localStorage.getItem('aishot.sens') || 0.0022) * 1000);
-sens.oninput = () => localStorage.setItem('aishot.sens', String(Number(sens.value) / 1000));
+buildSettingsUI($('msens'), matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window, ['sens', 'touchSens']);
 $('play').onclick = () => start('local');
+$('rangebtn').onclick = () => start('range');
+// UI sounds for every button (menu, pause, range panel)
+document.addEventListener('pointerdown', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b) { initAudio(); sfxUi('click'); } }, true);
+document.addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b && (e as PointerEvent).pointerType === 'mouse') sfxUi('hover'); });
+// came back from the pause menu's "shooting range" button: highlight it (audio and mouse lock need a click to start)
+if (sessionStorage.getItem('aishot.next') === 'range') { sessionStorage.removeItem('aishot.next'); $('rangebtn').classList.add('pulse'); }
 if (window.AI_SHOT_ONLINE || window.AI_SHOT_WS) {
   $('online').style.display = 'block';
   $('online').onclick = () => start('online').catch(e => { $('status').textContent = String(e.message || e); });

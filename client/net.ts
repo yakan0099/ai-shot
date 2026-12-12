@@ -58,6 +58,9 @@ export class ClientNet {
     transport.send(encodeHello(name));
   }
 
+  /** forget clock/jitter history (after a pause) so the render clock re-syncs without a delay spike */
+  resync() { this.arrivals.length = 0; this.haveOffset = false; }
+
   private nowTicks() { return this.now() / TICK_MS; }
 
   private handle(b: ArrayBuffer | Uint8Array) {

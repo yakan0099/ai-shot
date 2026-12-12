@@ -383,7 +383,8 @@ export class Renderer {
     }
   }
 
-  localShot(eye: { x: number; y: number; z: number }, yaw: number, pitch: number) {
+  /** returns the distance to the impact point (for the impact sound) */
+  localShot(eye: { x: number; y: number; z: number }, yaw: number, pitch: number): number {
     const o = [eye.x, eye.y, eye.z], d = aimDir(yaw, pitch);
     const { p, n } = this.impact(o, d);
     const muzzle = new THREE.Vector3(0.16, -0.12, -0.9).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
@@ -395,6 +396,7 @@ export class Renderer {
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
     this.recoilV += 0.5; // short straight slide-back only: no muzzle climb, no camera shake
+    return p.distanceTo(new THREE.Vector3(eye.x, eye.y, eye.z));
   }
 
   remoteShot(p: RemoteView) {

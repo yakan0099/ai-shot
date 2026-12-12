@@ -5,6 +5,7 @@ import { LinkSim, LinkParams } from './linksim';
 
 const now = () => performance.now();
 let game: Game | null = null;
+let paused = false; // ESC menu in practice mode really pauses the simulation
 let up: LinkSim, down: LinkSim; let pid = -1;
 const pending: ArrayBuffer[] = [];
 
@@ -13,10 +14,11 @@ self.onmessage = (ev: MessageEvent) => {
   if (m.t === 'init') {
     const params: LinkParams = m.params;
     game = new Game(now);
+    if (m.range) game.range = true;
     down = new LinkSim(params, now, (b) => pending.push(b));
     up = new LinkSim(params, now, (b) => game!.onMessage(pid, b));
     pid = game.addPlayer(m.name || '나', false, (b) => down.send(b), 0);
-    game.fillBots();
+    if (m.range) game.setupRange(); else game.fillBots();
     let next = now();
     const loop = () => {
       const n = now();
@@ -27,8 +29,9 @@ self.onmessage = (ev: MessageEvent) => {
       down.pump();
       if (pending.length) { for (const b of pending) (self as any).postMessage(b, [b]); pending.length = 0; }
     };
-    setInterval(loop, 1);
+    setInterval(() => { if (!paused) loop(); else next = now(); }, 1);
   } else if (m.t === 'up') up.send(m.b);
+  else if (m.t === 'pause') paused = !!m.on;
   else if (m.t === 'params') { up.params = m.params; down.params = m.params; }
   else if (m.t === 'score' && game) game.score = m.score; // test hook
 };

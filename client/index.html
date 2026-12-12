@@ -139,6 +139,38 @@ body.touch #feed{font-size:11px;top:auto;bottom:calc(260px + env(safe-area-inset
 #banner{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;font-family:"Black Han Sans",sans-serif;font-size:64px;background:rgba(0,0,0,.45);z-index:8;pointer-events:none;text-align:center;padding:20px}
 #banner .s{font-family:"Noto Sans KR",sans-serif;font-size:16px;margin-top:10px;opacity:.85}#banner.win{color:#ffd23f}#banner.lose{color:#ff7a70}
 #board tr.r td:first-child{color:#ff8a80}#board tr.b td:first-child{color:#8ab4ff}#board .mine td{font-weight:800;background:rgba(255,210,63,.12)}
+
+/* settings rows (menu, pause, range) */
+.sset .srow,#pset .srow,#rset .srow{display:grid;grid-template-columns:118px 1fr 52px;align-items:center;gap:10px;margin:7px 0}
+.srow label{font-size:13px;opacity:.85;margin:0}
+.srow input[type=range]{width:100%;accent-color:#ffd23f;margin:0}
+.srow .sval{font-size:14px;text-align:right;color:#ffd23f}
+.srow .tog{grid-column:2/4;justify-self:start;padding:5px 16px!important;min-width:70px;height:auto!important;line-height:1.4;border-radius:999px;border:1px solid #3a4352;background:#1a202a;color:#aab;font-size:13px;width:auto;margin:0}
+.srow .tog.on{background:#2f7cf6;border-color:#2f7cf6;color:#fff}
+.srow .seg{grid-column:2/4;display:flex;gap:6px}
+.srow .seg button{flex:1;padding:6px 8px;border-radius:8px;border:1px solid #3a4352;background:#1a202a;color:#aab;font-size:13px;margin:0;width:auto}
+.srow .seg button.on{background:#ffd23f;color:#111;border-color:#ffd23f}
+button.ghost{background:transparent!important;border:1px solid rgba(255,255,255,.35)!important;color:#fff!important}
+button.pulse{animation:pulse 1s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,210,63,.35)}}
+#pause{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.72);backdrop-filter:blur(6px);z-index:30}
+#pause .box{width:min(460px,92vw);max-height:92vh;overflow:auto;background:#10151d;border:1px solid #273042;border-radius:16px;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#pause h2{margin:0 0 2px;font:400 28px "Black Han Sans",sans-serif;letter-spacing:1px}
+#pause .note{font-size:12px;opacity:.6;margin-bottom:10px}
+#pause .btns{display:grid;gap:8px;margin-top:14px}
+#pause .btns button{margin:0}
+#pause #pquit{background:#3a1518!important;color:#ff8a80!important;border:1px solid #5a2025!important}
+#pause .keys{font-size:11.5px;opacity:.55;margin-top:12px;line-height:1.6}
+#menubtn{position:fixed;left:50%;top:58px;transform:translateX(-50%);display:none;z-index:12;width:38px;height:38px;border-radius:50%;background:rgba(10,14,20,.55);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:18px;padding:0;margin:0}
+body.touch #menubtn{display:block}
+body.killcam #menubtn{display:none}
+#rangehud{position:fixed;right:14px;top:60px;width:300px;background:rgba(10,14,20,.82);border:1px solid #273042;border-radius:14px;padding:12px 14px;z-index:11;display:none}
+body.range #rangehud{display:block}
+body.range #score,body.range #feed,body.range #killnote{display:none!important}
+#rangehud h3{margin:0 0 4px;font:400 20px "Black Han Sans",sans-serif}
+#rangehud .rstat{font-size:13px;margin:6px 0 8px;opacity:.9}#rangehud .rstat b{color:#ffd23f}
+#rangehud .rb{display:flex;gap:6px;margin-top:8px}#rangehud .rb button{flex:1;margin:0;padding:8px;font-size:13px}
+#rangehud .srow{grid-template-columns:96px 1fr 46px!important}
+body.touch #rangehud{top:auto;bottom:auto;top:52px;right:8px;width:250px;transform:scale(.85);transform-origin:top right}
 </style>
 </head>
 <body>
@@ -149,7 +181,7 @@ body.touch #feed{font-size:11px;top:auto;bottom:calc(260px + env(safe-area-inset
     <div class="logo">AI<span>SHOT</span></div></div>
   <div class="panel">
     <h2>출격 준비</h2>
-    <div class="sub">v0.3 · 5대5 팀전 · 30킬 선승</div>
+    <div class="sub">v0.8 · 5대5 팀전 · 30킬 선승</div>
     <label for="name">닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
     <label for="ping">연습 모드 네트워크 환경 (렉 체감 테스트)</label>
     <select id="ping">
@@ -159,13 +191,21 @@ body.touch #feed{font-size:11px;top:auto;bottom:calc(260px + env(safe-area-inset
       <option value="120">핑 120ms ±25, 손실 1% (모바일 데이터)</option>
       <option value="200">핑 200ms ±40, 손실 2% (나쁜 환경)</option>
     </select>
-    <label for="sens">마우스 감도</label><input id="sens" type="range" min="0.5" max="6" step="0.1">
+    <div id="msens" class="sset"></div>
+    <button id="rangebtn" class="ghost">🎯 사격장 · 감도 테스트</button>
     <button id="play">연습 시작 · 나 + AI 4명 vs AI 5명</button>
     <button id="online">온라인 1대1 매칭</button>
     <div id="status"></div>
     <div class="help"><b>PC</b> 화면 클릭 후 마우스 조준 · WASD 이동 · 스페이스 점프 · 좌클릭 사격 · R 재장전 · 우클릭(누르는 동안) 스코프 · Tab 점수판<br><b>모바일</b> 왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 사격 버튼은 누른 채 드래그하면 조준도 됨 · 스코프 버튼으로 확대</div>
   </div>
 </div>
+<div id="pause"><div class="box"><h2>일시 정지 · 설정</h2><div class="note" id="pnote"></div><div id="pset"></div>
+  <div class="btns"><button id="presume">계속하기 (ESC)</button><button id="prange" class="ghost">사격장에서 감도 맞추기</button><button id="pquit">게임 나가기</button></div>
+  <div class="keys">WASD 이동 · 스페이스 점프 · 좌클릭 사격 · 우클릭 스코프 · R 재장전 · Tab 점수판 · ESC 메뉴</div></div></div>
+<button id="menubtn" aria-label="설정">⚙</button>
+<div id="rangehud"><h3>🎯 사격장</h3><div style="font-size:12px;opacity:.65">표적은 쏘지 않습니다. 9~44m, 절반은 좌우로 움직입니다. 감도를 바꾸면 바로 적용됩니다.</div>
+  <div class="rstat" id="rstat"></div><div id="rset"></div>
+  <div class="rb"><button id="rreset" class="ghost">기록 초기화</button><button id="rgo">감도 확정 · 메뉴로</button></div></div>
 <div id="hud">
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hz"></div><div id="hitmark"></div><div id="dmg"></div><div id="scope"><i></i></div><div id="kc"><div class="bar top"><span class="tag">KILL CAM</span><span id="kcteam"></span></div><div class="bar bot"><div id="kcname"></div><button id="kcskip">건너뛰기</button></div><div id="kcslow">◀◀ SLOW</div></div><div id="kcflash"></div><div id="rl"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="bg"/><circle cx="50" cy="50" r="44" class="fg" id="rlfg"/></svg><div id="rltxt"></div></div><div id="rldone">장전 완료</div><div id="dmgedge"></div><div id="lowhp"></div>
   <div id="stats"></div><div id="feed"></div><div id="killnote"></div><div id="skull"><svg viewBox="0 0 64 64"><path fill="#fff" d="M32 4C17 4 7 14 7 28c0 8 4 13 8 16v8c0 2 2 4 4 4h4v-5h4v5h10v-5h4v5h4c2 0 4-2 4-4v-8c4-3 8-8 8-16C57 14 47 4 32 4z"/><circle cx="21" cy="29" r="7" fill="#c3121b"/><circle cx="43" cy="29" r="7" fill="#c3121b"/><path fill="#c3121b" d="M32 36l-5 8h10z"/></svg><b>HEADSHOT!</b></div>

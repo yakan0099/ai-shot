@@ -1,8 +1,8 @@
 import {
   TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
-  BODY_DMG, BTN, HEAD_DMG, MAX_HEALTH, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
+  BODY_DMG, BTN, EYE_HEIGHT, HEAD_DMG, MAX_HEALTH, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
-import { TEAM_SPAWNS } from '../shared/map';
+import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, eyePos, Input, newState, PState, raycastMap, rayPlayer, stepPlayer } from '../shared/physics';
 import {
@@ -39,6 +39,36 @@ export class Game {
   private botNames = ['알파', '브라보', '찰리', '델타', '에코', '폭스', '골프', '호텔', '인디고', '줄리엣'];
 
   constructor(public now: () => number = () => performance.now()) {}
+
+  /** Shooting range: you alone vs. non-shooting targets at several distances (half of them strafe). */
+  range = false;
+  static RANGE_SPOT: [number, number] = [-28, 27];
+  setupRange() {
+    this.range = true;
+    const [ex, ez] = Game.RANGE_SPOT;
+    const face = Math.atan2(-(0 - ex), -(0 - ez)); // look toward the map centre
+    const clear = (x: number, z: number) => {
+      if (Math.abs(x) > 28.5 || Math.abs(z) > 28.5) return false;
+      for (const b of MAP_BOXES) if (x > b.min[0] - 0.6 && x < b.max[0] + 0.6 && z > b.min[2] - 0.6 && z < b.max[2] + 0.6 && b.min[1] < 1.8) return false;
+      const dx = x - ex, dz = z - ez, dy = 1.2 - EYE_HEIGHT, d = Math.hypot(dx, dy, dz);
+      return raycastMap([ex, EYE_HEIGHT, ez], [dx / d, dy / d, dz / d], d) >= d - 0.05;
+    };
+    const plan: [number, number, boolean][] = [[9, -0.35, false], [14, 0.3, true], [20, -0.05, false], [27, 0.42, true], [35, -0.4, false], [44, 0.12, true]];
+    const names = ['표적A', '표적B', '표적C', '표적D', '표적E', '표적F'];
+    plan.forEach(([d, a0, strafe], i) => {
+      for (let k = 0; k < 40; k++) {
+        const a = face + a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.03;
+        const x = ex - Math.sin(a) * d, z = ez - Math.cos(a) * d;
+        const side = (o: number) => clear(x + Math.cos(a) * o, z - Math.sin(a) * o);
+        if (clear(x, z) && (!strafe || (side(2.4) && side(-2.4)))) {
+          const id = this.addPlayer(`${names[i]} ${d}m`, true, null, 1);
+          const p = this.players.get(id)!; p.bot!.dummy = { ax: x, az: z, strafe }; this.spawn(p);
+          break;
+        }
+      }
+    });
+    this.broadcastRoster();
+  }
 
   private freeId(): number { for (let i = 1; i <= MAX_PLAYERS; i++) if (!this.players.has(i)) return i; return -1; }
 
@@ -83,6 +113,10 @@ export class Game {
   }
 
   private spawn(p: SPlayer) {
+    if (this.range) {
+      if (p.bot?.dummy) { p.state = newState(p.bot.dummy.ax, 0, p.bot.dummy.az); p.health = MAX_HEALTH; p.alive = true; p.protect = 0; return; }
+      if (!p.bot) { const [x, z] = Game.RANGE_SPOT; p.state = newState(x, 0, z); p.yaw = Math.atan2(x, z); p.health = MAX_HEALTH; p.alive = true; p.protect = 0; return; }
+    }
     // pick spawn farthest from living enemies among a few candidates
     const SP = TEAM_SPAWNS[p.team];
     let best = SP[0], bestD = -1;
@@ -196,7 +230,8 @@ export class Game {
     if (!best) return;
     this.stats.hits++; this.stats.rewindTicks.push(this.tick - vt);
     const v = this.players.get(best.id)!;
-    if (v.protect > 0 || this.winner) return; // spawn protection / intermission (ends early when the player fires)
+    if (v.protect > 0 || this.winner) return;
+    if (this.range && !v.bot) return; // you can't be hurt in the range // spawn protection / intermission (ends early when the player fires)
     const dmg = best.head ? HEAD_DMG : BODY_DMG;
     v.health = Math.max(0, v.health - dmg);
     // small push back along the shot (server-authoritative; the victim's client gets it via normal reconciliation)
@@ -204,8 +239,8 @@ export class Game {
     this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: best.head ? 1 : 0 });
     this.onShot?.(p.id, v.id, best.head, this.tick - vt);
     if (v.health <= 0) {
-      v.alive = false; v.respawn = RESPAWN_TICKS; v.deaths++; p.kills++;
-      if (++this.score[p.team] >= SCORE_TO_WIN && !this.winner) { this.winner = p.team + 1; this.roundTimer = ROUND_END_TICKS; }
+      v.alive = false; v.respawn = this.range ? 45 : RESPAWN_TICKS; v.deaths++; p.kills++;
+      if (!this.range && ++this.score[p.team] >= SCORE_TO_WIN && !this.winner) { this.winner = p.team + 1; this.roundTimer = ROUND_END_TICKS; }
       v.state.vx = v.state.vz = 0;
       this.pendingEvents.push({ type: EV_KILL, a: p.id, b: v.id, c: best.head ? 1 : 0 });
     }
