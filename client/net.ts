@@ -1,7 +1,7 @@
 import { TICK_MS } from '../shared/constants';
 import { copyInto, copyState, Input, newState, PState, stepPlayer } from '../shared/physics';
 import {
-  decodeS2C, encodeHello, encodeInputs, encodePing, GameEvent, PlayerSnap, quantizeInput, RosterEntry, S_PONG, S_ROSTER, S_SNAP, S_WELCOME, SelfSnap, Snapshot,
+  EV_KILL, decodeS2C, encodeHello, encodeInputs, encodePing, GameEvent, PlayerSnap, quantizeInput, RosterEntry, S_PONG, S_ROSTER, S_SNAP, S_WELCOME, SelfSnap, Snapshot,
 } from '../shared/protocol';
 
 export interface Transport {
@@ -47,6 +47,8 @@ export class ClientNet {
   private wasAlive = true;
   onRemoteFire: ((id: number) => void) | null = null;
   onRespawn: ((yaw: number) => void) | null = null;
+  onRoundEnd: ((kill: GameEvent, tick: number) => void) | null = null;
+  replayBuf: Snapshot[] = [];
   private firstSnap = true;
   private lastFireTickSeen = new Map<number, number>();
   bytesIn = 0;
@@ -88,6 +90,12 @@ export class ClientNet {
     while (this.snaps.length > 2 && this.snaps[1].tick < this.renderTick - 2) this.snaps.shift();
     if (this.snaps.length > 240) this.snaps.shift();
     this.latestPlayers = s.players;
+    // replay recording: last 5s of snapshots
+    this.replayBuf.push(s); while (this.replayBuf.length > 300) this.replayBuf.shift();
+    if (s.winner && !this.winner) {
+      const k = [...s.events].reverse().find(e => e.type === EV_KILL && (this.roster.get(e.a)?.team ?? -1) === s.winner - 1);
+      if (k) this.onRoundEnd?.(k, s.tick);
+    }
     this.score = s.score; this.winner = s.winner; this.roundTimer = s.roundTimer;
     const meP = s.players.find(p => p.id === this.id); if (meP) this.myTeam = meP.team;
     for (const p of s.players) this.scores.set(p.id, { kills: p.kills, deaths: p.deaths });

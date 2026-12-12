@@ -52,6 +52,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #scope:before{left:50%;top:calc(50% - min(38vh,38vw));width:2px;height:calc(2 * min(38vh,38vw));transform:translateX(-1px)}
 #scope:after{top:50%;left:calc(50% - min(38vh,38vw));height:2px;width:calc(2 * min(38vh,38vw));transform:translateY(-1px)}
 #scope i{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#ff3b30;box-shadow:0 0 4px #ff3b30;z-index:1}
+#kc{display:none;position:fixed;inset:0;pointer-events:none;z-index:12}
+#kc .bar{position:absolute;left:0;right:0;height:11vh;background:#000;display:flex;align-items:center;justify-content:center;gap:14px;padding:0 20px}
+#kc .top{top:0;font-size:18px;font-weight:700}#kc .bot{bottom:0;font-size:24px;font-weight:800}
+#kc .tag{background:#ffd23f;color:#1a1300;padding:3px 10px;border-radius:4px;font-family:Rajdhani,sans-serif;font-size:20px;letter-spacing:2px}
+#kcskip{pointer-events:auto;width:auto;margin:0 0 0 18px;padding:8px 14px;font-size:13px;min-height:0;background:rgba(255,255,255,.15);color:#fff}
+#kcslow{position:absolute;right:24px;top:calc(11vh + 14px);font:700 22px Rajdhani,sans-serif;letter-spacing:3px;color:#ffd23f;opacity:0;transition:opacity .2s;text-shadow:0 0 8px #000}
+#kcflash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:11}#kcflash.show{animation:kf .5s ease-out}@keyframes kf{0%{opacity:.7}100%{opacity:0}}
+body.killcam #hpbox,body.killcam #ammobox,body.killcam #dead,body.killcam #stats,body.killcam #touch,body.killcam #fire,body.killcam #jump,body.killcam #reload,body.killcam #scopebtn,body.killcam #boardbtn,body.killcam #feed,body.killcam .arc,body.killcam #dmgedge,body.killcam #lowhp,body.killcam #scope{display:none!important}
+body.killcam #c{filter:saturate(.75) contrast(1.08)}
 #dmgedge{position:fixed;inset:0;pointer-events:none;z-index:4}
 #lowhp{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;box-shadow:inset 0 0 200px 80px rgba(120,0,0,.9);background:radial-gradient(circle,rgba(0,0,0,0) 55%,rgba(60,0,0,.35))}
 .arc{position:fixed;left:50%;top:50%;width:230px;height:230px;border-radius:50%;border:9px solid transparent;border-top-color:rgba(255,40,25,.95);pointer-events:none;z-index:6;filter:drop-shadow(0 0 6px rgba(255,0,0,.9));-webkit-mask:conic-gradient(from -32deg,#000 0 64deg,transparent 64deg);mask:conic-gradient(from -32deg,#000 0 64deg,transparent 64deg)}
@@ -132,7 +141,7 @@ body.touch #feed{font-size:11px;top:auto;bottom:calc(260px + env(safe-area-inset
   </div>
 </div>
 <div id="hud">
-  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hitmark"></div><div id="dmg"></div><div id="scope"><i></i></div><div id="dmgedge"></div><div id="lowhp"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hitmark"></div><div id="dmg"></div><div id="scope"><i></i></div><div id="kc"><div class="bar top"><span class="tag">KILL CAM</span><span id="kcteam"></span></div><div class="bar bot"><div id="kcname"></div><button id="kcskip">건너뛰기</button></div><div id="kcslow">◀◀ SLOW</div></div><div id="kcflash"></div><div id="dmgedge"></div><div id="lowhp"></div>
   <div id="stats"></div><div id="feed"></div><div id="killnote"></div>
   <div id="hpbox"><div id="hp" class="num">100</div><div id="hpbarw"><div id="hpbar"></div></div><div id="kd"></div></div>
   <div id="ammobox"><div id="ammo" class="num">30</div><div id="rbw"><div id="reloadbar"></div></div></div>

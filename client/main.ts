@@ -6,6 +6,7 @@ import { ClientNet, Transport } from './net';
 import { LinkSim, LinkParams } from './linksim';
 import { InputState } from './input';
 import { Renderer } from './render';
+import { KillCam } from './replay';
 import { initAudio, sfxEmpty, sfxHit, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -98,7 +99,7 @@ async function start(mode: 'local' | 'online') {
       }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
-      const tc = (id: number) => (net.roster.get(id)?.team ?? 0) === 0 ? 'r' : 'b';
+      const tc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'; // my team blue, enemy red
       div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '헤드샷' : '처치'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
@@ -108,6 +109,35 @@ async function start(mode: 'local' | 'online') {
     }
   };
   let streak = 0;
+  // ---- kill-cam of the round-deciding kill ----
+  let killcam: KillCam | null = null;
+  const endKillcam = () => { killcam = null; r.zoom = 0; document.body.classList.remove('killcam'); $('kc').style.display = 'none'; };
+  net.onRoundEnd = (k, tick) => {
+    const kt = net.roster.get(k.a)?.team ?? 0;
+    killcam = new KillCam(net.replayBuf, k.a, k.b, tick, !!k.c, {
+      shot: (v, isKiller) => {
+        if (!killcam) return;
+        if (isKiller) { r.localShot({ x: v.x, y: v.y + EYE_HEIGHT, z: v.z }, v.yaw, v.pitch); sfxShot(0, 0.15); }
+        else {
+          r.remoteShot(v);
+          const kv = killcam.view().find(q => q.id === killcam!.killer);
+          if (kv) { const dx = v.x - kv.x, dz = v.z - kv.z; const rel = Math.atan2(-dx, -dz) - kv.yaw; sfxShot(Math.hypot(dx, dz), -Math.sin(rel)); }
+        }
+      },
+      hit: (e) => {
+        r.hitPuff(e.b, !!e.c);
+        if (killcam && e.a === killcam.killer) { const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show'; sfxHit(!!e.c); dmgNumber(e.b, e.c ? 80 : 25, !!e.c); }
+      },
+      finalKill: (e) => { sfxKill(); killNote(e.c ? '헤드샷 결정타!' : '결정타!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
+    });
+    document.body.classList.add('killcam');
+    $('kc').style.display = 'block';
+    const rc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r';
+    $('kcname').innerHTML = `<b class="${rc(k.a)}">${esc(nameOf(k.a))}</b> → <span class="${rc(k.b)}">${esc(nameOf(k.b))}</span>`;
+    $('kcteam').textContent = kt === net.myTeam ? '아군 승리 결정타' : '상대 팀 승리 결정타';
+  };
+  addEventListener('keydown', (e) => { if (killcam && (e.code === 'Space' || e.code === 'Escape')) endKillcam(); });
+  $('kcskip').addEventListener('pointerdown', (e) => { e.stopPropagation(); endKillcam(); });
   // ---- damage numbers that float up from the victim ----
   const nums: { el: HTMLElement; id: number; t: number; dx: number }[] = [];
   const dmgNumber = (id: number, dmg: number, head: boolean) => {
@@ -180,7 +210,7 @@ async function start(mode: 'local' | 'online') {
     let ticks = 0;
     while (acc >= TICK_MS && ticks < 6) {
       acc -= TICK_MS; ticks++;
-      const fired = net.tickInput(input.buttons(), input.yaw, input.pitch);
+      const fired = net.tickInput(killcam ? 0 : input.buttons(), input.yaw, input.pitch);
       if (fired) {
         r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
         sfxShot(0, 0.15);
@@ -196,22 +226,40 @@ async function start(mode: 'local' | 'online') {
     if (acc > TICK_MS * 6) acc = 0;
     const alive = net.self?.alive !== false;
     const p = net.selfRenderPos(acc / TICK_MS);
+    if (killcam) {
+      killcam.update(dt / TICK_MS);
+      const sp = killcam.speed();
+      const all = killcam.view();
+      const kv = all.find(q => q.id === killcam!.killer);
+      $('kcslow').style.opacity = killcam.slow ? '1' : '0';
+      if (killcam.done || !kv) endKillcam();
+      else {
+        r.zoom += ((killcam.slow ? 0.55 : 0) - r.zoom) * Math.min(1, dt / 250); // push in on the final shot
+        r.setSleeves(kv.team === net.myTeam);
+        r.view.speed = 0; r.view.onGround = true; r.view.reloadFrac = 0;
+        r.updatePlayers(all.filter(q => q.id !== kv.id), kv.team, dt * sp);
+        updateHurt(dt * sp);
+        r.render(dt * sp, { x: kv.x, y: kv.y + EYE_HEIGHT, z: kv.z }, kv.yaw, kv.pitch, true);
+      }
+    }
+    if (!killcam) {
     // scope: smooth zoom; can't stay scoped while reloading or dead
-    const wantScope = input.scope && alive && net.pred.reload === 0;
-    r.zoom += ((wantScope ? 1 : 0) - r.zoom) * Math.min(1, dt / 70);
-    if (r.zoom < 0.002) r.zoom = 0;
-    const fovNow = r.baseFov + (r.scopeFov - r.baseFov) * r.zoom;
-    input.zoomScale = Math.tan(fovNow * Math.PI / 360) / Math.tan(r.baseFov * Math.PI / 360); // same on-screen feel at any zoom
-    $('scope').style.opacity = String(Math.max(0, (r.zoom - 0.6) / 0.4));
-    $('cross').style.opacity = r.zoom > 0.6 ? '0' : '1';
-    if (!alive || net.pred.reload > 0) { $('scopebtn').classList.remove('on'); if (input.isTouch) input.scope = false; }
-    r.view.speed = Math.hypot(net.pred.vx, net.pred.vz); r.view.onGround = net.pred.onGround;
-    r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
-    r.setTeam(net.myTeam);
-    r.updatePlayers(remotes, net.myTeam, dt);
-    updateHurt(dt);
-    r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
+      const wantScope = input.scope && alive && net.pred.reload === 0;
+      r.zoom += ((wantScope ? 1 : 0) - r.zoom) * Math.min(1, dt / 70);
+      if (r.zoom < 0.002) r.zoom = 0;
+      const fovNow = r.baseFov + (r.scopeFov - r.baseFov) * r.zoom;
+      input.zoomScale = Math.tan(fovNow * Math.PI / 360) / Math.tan(r.baseFov * Math.PI / 360); // same on-screen feel at any zoom
+      $('scope').style.opacity = String(Math.max(0, (r.zoom - 0.6) / 0.4));
+      $('cross').style.opacity = r.zoom > 0.6 ? '0' : '1';
+      if (!alive || net.pred.reload > 0) { $('scopebtn').classList.remove('on'); if (input.isTouch) input.scope = false; }
+      r.view.speed = Math.hypot(net.pred.vx, net.pred.vz); r.view.onGround = net.pred.onGround;
+      r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
+      r.setSleeves(true);
+      r.updatePlayers(remotes, net.myTeam, dt);
+      updateHurt(dt);
+      r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
 
+    }
     // fps + dynamic resolution
     fpsFrames++; frameAvg += (dt - frameAvg) * 0.05;
     if (now - fpsT >= 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
@@ -235,9 +283,10 @@ async function start(mode: 'local' | 'online') {
       $('kd').textContent = sc ? `${sc.kills} 킬 / ${sc.deaths} 데스` : '';
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
       const mine = net.myTeam;
-      $('score').innerHTML = `<div class="t r num${mine === 0 ? ' me' : ''}">${net.score[0]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 선승</b><span>${mine === 0 ? '내 팀 레드' : '내 팀 블루'}</span></div><div class="t b num${mine === 1 ? ' me' : ''}">${net.score[1]}</div>`;
-      if (net.winner) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">${net.score[0]} : ${net.score[1]} · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
+      $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 선승</b><span>아군 · 상대</span></div><div class="t r num">${net.score[1 - mine]}</div>`;
+      if (net.winner && !killcam) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">아군 ${net.score[mine]} : ${net.score[1 - mine]} 상대 · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
       else $('banner').style.display = 'none';
+      if (killcam) $('banner').style.display = 'none';
       if (s && !s.alive) $('respawn').textContent = (s.respawn / 60).toFixed(1);
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
       $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x`;
@@ -246,8 +295,8 @@ async function start(mode: 'local' | 'online') {
   };
   const showBoard = () => {
     const rows = [...net.scores.entries()].sort((a, b) => b[1].kills - a[1].kills)
-      .sort((a, b) => (net.roster.get(a[0])?.team ?? 0) - (net.roster.get(b[0])?.team ?? 0))
-      .map(([id, s]) => `<tr class="${(net.roster.get(id)?.team ?? 0) ? 'b' : 'r'}${id === net.id ? ' mine' : ''}"><td>${esc(nameOf(id))}${net.roster.get(id)?.bot ? ' (AI)' : ''}</td><td>${s.kills}</td><td>${s.deaths}</td></tr>`).join('');
+      .sort((a, b) => Number((net.roster.get(b[0])?.team ?? -1) === net.myTeam) - Number((net.roster.get(a[0])?.team ?? -1) === net.myTeam))
+      .map(([id, s]) => `<tr class="${(net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'}${id === net.id ? ' mine' : ''}"><td>${esc(nameOf(id))}${net.roster.get(id)?.bot ? ' (AI)' : ''}</td><td>${s.kills}</td><td>${s.deaths}</td></tr>`).join('');
     $('board').innerHTML = `<table><tr><th>이름</th><th>킬</th><th>데스</th></tr>${rows}</table>`;
     $('board').style.display = 'block';
   };

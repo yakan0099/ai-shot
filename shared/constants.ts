@@ -26,7 +26,7 @@ export const MAX_REWIND_TICKS = 30; // 500ms
 export const WEAPON_RANGE = 200;
 export const TEAM_SIZE = 5;
 export const SCORE_TO_WIN = 30; // team kills
-export const ROUND_END_TICKS = 300; // 5s intermission
+export const ROUND_END_TICKS = 480; // 8s intermission (kill-cam ~5s + result)
 
 export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32, RELOAD: 64 } as const;
 export const MAG_SIZE = 30;

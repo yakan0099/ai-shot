@@ -6,6 +6,7 @@ import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 import { concreteTex, crateTex, flashTex, groundTex, metalTex, radialTex } from './textures';
 
+// colours are relative to the viewer: index 0 = enemy (red), 1 = my team (blue)
 const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
@@ -143,7 +144,7 @@ export class Renderer {
     part(0.05, 0.07, 0.2, tan, 0, -0.01, 0.24);          // stock
     part(0.03, 0.035, 0.09, dark, 0, 0.06, -0.02);       // sight body
     part(0.036, 0.008, 0.012, new THREE.MeshBasicMaterial({ color: 0xff3b30 }), 0, 0.08, -0.06); // sight dot
-    this.sleeves = new THREE.MeshLambertMaterial({ color: TEAM_COLOR[0] });
+    this.sleeves = new THREE.MeshLambertMaterial({ color: TEAM_COLOR[1] });
     const skin = new THREE.MeshLambertMaterial({ color: 0xd9a47e });
     const glove = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
     part(0.06, 0.06, 0.07, glove, 0.0, -0.06, 0.08);     // right hand on grip
@@ -165,7 +166,8 @@ export class Renderer {
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
   }
 
-  setTeam(team: number) { this.sleeves.color.setHex(TEAM_COLOR[team]); }
+  /** sleeve colour of the first-person arms: blue for my team, red when viewing an enemy (kill-cam) */
+  setSleeves(mate: boolean) { this.sleeves.color.setHex(TEAM_COLOR[mate ? 1 : 0]); }
 
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
@@ -178,7 +180,7 @@ export class Renderer {
   private playerMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private buildPlayer(team: number, mate: boolean): PView {
     const g = new THREE.Group();
-    const C = { armor: TEAM_COLOR[team], dark: TEAM_DARK[team], pants: 0x3b3f36, boots: 0x1e1e1e, skin: 0xd9a47e, visor: 0x14202c, gun: 0x23262b, gun2: 0x3a3f46 };
+    const C = { armor: TEAM_COLOR[mate ? 1 : 0], dark: TEAM_DARK[mate ? 1 : 0], pants: 0x3b3f36, boots: 0x1e1e1e, skin: 0xd9a47e, visor: 0x14202c, gun: 0x23262b, gun2: 0x3a3f46 };
     const part = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rx = 0) => {
       const geo = new THREE.BoxGeometry(w, h, d); if (rx) geo.rotateX(rx); geo.translate(x, y, z);
       const col = new THREE.Color(color); const n = geo.attributes.position.count; const arr = new Float32Array(n * 3);
