@@ -1,7 +1,9 @@
-// Procedural sound effects (no asset downloads).
+// Procedural sound effects (no asset downloads) + one inlined voice clip.
+import { HEADSHOT_MP3 } from './voice-data';
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let sfxBus: GainNode | null = null;
+let voiceBuf: AudioBuffer | null = null; let voiceBus: GainNode | null = null;
 let vol = { master: 0.8, sfx: 1, voice: true };
 /** live volume settings (master, effects, announcer voice on/off) */
 export function setVolumes(m: number, fx: number, voice: boolean) {
@@ -18,6 +20,10 @@ export function initAudio() {
     master = ctx.createGain(); master.gain.value = vol.master;
     sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
     const comp = ctx.createDynamicsCompressor(); master.connect(comp).connect(ctx.destination);
+    // decode the announcer clip once, up front, so playback has no delay
+    const bin = atob(HEADSHOT_MP3), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    ctx.decodeAudioData(u8.buffer).then((b) => { voiceBuf = b; (window as any).__voiceDur = b.duration; }).catch(() => { voiceBuf = null; });
+    voiceBus = ctx.createGain(); voiceBus.gain.value = 1.1; voiceBus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   } catch { ctx = null; }
@@ -104,8 +110,10 @@ export function sfxHeadshotKill() {
     tone(o, t, 110, 38, 0.32, 0.9); noise(o, t, 0.05, 0.7, 'highpass', 2500); noise(o, t, 0.14, 0.6, 'lowpass', 700); // punch + crack
     tone(o, t + 0.02, 1320, 1320, 0.55, 0.16, 'sine'); tone(o, t + 0.02, 1980, 1980, 0.4, 0.09, 'sine');
   }
+  if (!vol.voice) return;
+  if (ctx && voiceBuf && voiceBus) { const src = ctx.createBufferSource(); src.buffer = voiceBuf; src.connect(voiceBus); src.start(ctx.currentTime + 0.03); return; }
   try {
-    const ss = window.speechSynthesis; if (!ss || !vol.voice || vol.master <= 0) return;
+    const ss = window.speechSynthesis; if (!ss || vol.master <= 0) return;
     voicePick ??= pickVoice(); if (!voicePick) return;
     ss.cancel();
     const u = new SpeechSynthesisUtterance(voicePick.text); u.lang = voicePick.lang; if (voicePick.v) u.voice = voicePick.v;

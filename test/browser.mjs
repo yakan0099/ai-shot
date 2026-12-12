@@ -9,7 +9,8 @@ async function run(label, ctxOpts, mode) {
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(mode === 'standalone' ? 'file:///root/ai-shot/dist/standalone.html' : 'http://localhost:8080/');
   await page.selectOption('#ping', '80');
-  await page.click(mode === 'online' ? '#online' : '#play');
+  await page.click('#play');
+  await page.waitForFunction(() => window.__aishot && window.__aishot.net.connected && getComputedStyle(document.getElementById('matching')).display === 'none', null, { timeout: 15000 });
   await page.waitForTimeout(1500);
   // move + shoot a bit
   if (!ctxOpts.hasTouch) { await page.keyboard.down('KeyW'); await page.mouse.move(400, 300); await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.up(); await page.keyboard.up('KeyW'); }

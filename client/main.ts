@@ -34,19 +34,21 @@ function localTransport(params: LinkParams, name: string, range = false) {
   return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }) };
 }
 
-function wsTransport(url: string): Promise<Transport> {
+function wsTransport(url: string, timeoutMs = 4000): Promise<Transport> {
   return new Promise((res, rej) => {
-    const ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
+    let ws: WebSocket; try { ws = new WebSocket(url); } catch (e) { rej(e); return; }
+    ws.binaryType = 'arraybuffer';
+    const to = setTimeout(() => { rej(new Error('연결 시간 초과')); try { ws.close(); } catch { /* ignore */ } }, timeoutMs);
     const t: Transport = { send: (b) => { if (ws.readyState === 1) ws.send(b); }, onMessage: null, close: () => ws.close() };
     ws.onmessage = (e) => t.onMessage?.(e.data as ArrayBuffer);
-    ws.onopen = () => res(t);
-    ws.onerror = () => rej(new Error('연결 실패'));
+    ws.onopen = () => { clearTimeout(to); res(t); };
+    ws.onerror = () => { clearTimeout(to); rej(new Error('연결 실패')); };
     ws.onclose = () => { $('status').textContent = '서버 연결이 끊겼습니다. 새로고침 해주세요.'; };
   });
 }
 
 // ---------- game ----------
-async function start(mode: 'local' | 'online' | 'range') {
+async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transport | null = null) {
   const name = ($('name') as HTMLInputElement).value.trim() || '플레이어';
   localStorage.setItem('aishot.name', name);
   initAudio();
@@ -64,12 +66,24 @@ async function start(mode: 'local' | 'online' | 'range') {
   const preset = ($('ping') as HTMLSelectElement).value;
   if (mode !== 'online') { local = localTransport(mode === 'range' ? PRESETS['0'] : PRESETS[preset], name, mode === 'range'); transport = local.t; }
   else {
-    const url = window.AI_SHOT_WS || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-    transport = await wsTransport(url);
+    transport = wsT ?? await wsTransport(serverUrl() ?? '');
   }
   const range = mode === 'range';
   if (range) document.body.classList.add('range');
   const net = new ClientNet(transport, () => performance.now(), name);
+  const showNote = (t: string) => { const m = $('mnote'); m.textContent = t; m.style.display = 'block'; setTimeout(() => (m.style.display = 'none'), 3500); };
+  if (note) showNote(note);
+  if (mode === 'online') { // matchmaking screen until the server places us in a room (≤10 s)
+    const mEl = $('matching'); mEl.style.display = 'flex'; const t0 = performance.now();
+    const iv = setInterval(() => {
+      $('mcount').textContent = String(Math.max(0, Math.ceil(10 - (performance.now() - t0) / 1000)));
+      if (net.connected && net.roster.size) {
+        clearInterval(iv); mEl.style.display = 'none';
+        const humans = [...net.roster.values()].filter(e => !e.bot).length;
+        showNote(humans >= 2 ? '상대 플레이어와 매칭됐습니다 · 1대1 (+ 팀마다 AI 4명)' : '상대가 없어 봇전으로 시작합니다 · 게임 중 상대가 들어오면 합류합니다');
+      }
+    }, 100);
+  }
   // ---- settings (applied live) ----
   let autoQuality = true;
   onSettings((st) => {
@@ -481,7 +495,30 @@ async function start(mode: 'local' | 'online' | 'range') {
 // ---------- menu ----------
 ($('name') as HTMLInputElement).value = localStorage.getItem('aishot.name') ?? '';
 buildSettingsUI($('msens'), matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window, ['sens', 'touchSens']);
-$('play').onclick = () => start('local');
+/** online server: ?server=..., the menu field, the last one used, or the page's own server */
+function serverUrl(): string | null {
+  const q = new URLSearchParams(location.search).get('server');
+  let v = (q || ($('srv') as HTMLInputElement).value || '').trim();
+  if (v) localStorage.setItem('aishot.server', v); else v = localStorage.getItem('aishot.server') || '';
+  if (v) {
+    if (!/^wss?:\/\//.test(v)) v = v.replace(/^http/, 'ws').replace(/^(?!ws)/, 'wss://');
+    return /\/ws$/.test(v) ? v : v.replace(/\/$/, '') + '/ws';
+  }
+  if (window.AI_SHOT_WS) return window.AI_SHOT_WS;
+  if (window.AI_SHOT_ONLINE) return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+  return null;
+}
+($('srv') as HTMLInputElement).value = new URLSearchParams(location.search).get('server') || localStorage.getItem('aishot.server') || '';
+let starting = false;
+$('play').onclick = async () => {
+  if (starting) return; starting = true; initAudio();
+  const url = serverUrl();
+  if (!url) { start('local', '온라인 서버가 연결되어 있지 않아 바로 봇전을 시작합니다'); return; }
+  $('status').textContent = '서버에 연결 중...';
+  try { const t = await wsTransport(url, 4000); start('online', '', t); }
+  catch { start('local', '서버에 연결할 수 없어 봇전으로 시작합니다'); }
+};
+$('online').onclick = () => { if (!starting) { starting = true; start('local'); } };
 $('rangebtn').onclick = () => start('range');
 // UI sounds for every button (menu, pause, range panel)
 document.addEventListener('pointerdown', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b) { initAudio(); sfxUi('click'); } }, true);
@@ -489,6 +526,5 @@ document.addEventListener('pointerover', (e) => { const b = (e.target as HTMLEle
 // came back from the pause menu's "shooting range" button: highlight it (audio and mouse lock need a click to start)
 if (sessionStorage.getItem('aishot.next') === 'range') { sessionStorage.removeItem('aishot.next'); $('rangebtn').classList.add('pulse'); }
 if (window.AI_SHOT_ONLINE || window.AI_SHOT_WS) {
-  $('online').style.display = 'block';
-  $('online').onclick = () => start('online').catch(e => { $('status').textContent = String(e.message || e); });
+  void 0;
 }

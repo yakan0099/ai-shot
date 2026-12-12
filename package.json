@@ -1,10 +1,12 @@
 {
   "name": "ai-shot",
   "version": "1.0.0",
-  "description": "",
+  "description": "AI SHOT - web FPS (5v5, 1v1 matchmaking + bots)",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node build.mjs all",
+    "server": "node dist/server.mjs",
+    "host": "node build.mjs all && node dist/server.mjs"
   },
   "keywords": [],
   "author": "",

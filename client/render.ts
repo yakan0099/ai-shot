@@ -52,6 +52,9 @@ export class Renderer {
   private bandMat = [new THREE.MeshBasicMaterial({ color: 0xff5048 }), new THREE.MeshBasicMaterial({ color: 0x5aa8ff })];
   private bandGeo = (() => { const a = new THREE.BoxGeometry(0.36, 0.035, 0.36); a.translate(0, 1.77, 0.01); const b = new THREE.BoxGeometry(0.4, 0.04, 0.02); b.translate(0, 1.36, -0.165); return mergeGeometries([a, b]); })();
   private zones: THREE.Mesh[] = []; private zoneTeam = -1;
+  private blobs = new Map<number, THREE.Mesh>();
+  private blobGeo = (() => { const g = new THREE.PlaneGeometry(1.1, 1.1); g.rotateX(-Math.PI / 2); return g; })();
+  private blobMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,0.55)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false });
   private casings: { m: THREE.Mesh; v: THREE.Vector3; r: THREE.Vector3; life: number }[] = [];
   private dust!: THREE.Points;
   view = { speed: 0, onGround: true, reloadFrac: 0 };
@@ -60,7 +63,7 @@ export class Renderer {
 
   constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
     // low-latency canvas: 'desynchronized' lets the browser show frames without waiting on the compositor
-    const attrs = { antialias: !mobile, powerPreference: 'high-performance' as const, stencil: false, alpha: false, desynchronized: true };
+    const attrs = { antialias: !mobile, powerPreference: 'high-performance' as const, stencil: false, alpha: false, depth: true, desynchronized: true };
     let gl: WebGL2RenderingContext | null = null;
     try { gl = canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null; } catch { gl = null; }
     const r = this.renderer = new THREE.WebGLRenderer(gl ? { canvas, context: gl, antialias: !mobile, powerPreference: 'high-performance', stencil: false } : { canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
@@ -120,7 +123,7 @@ export class Renderer {
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; this.scene.add(ground);
     // outside terrain so the arena doesn't float
     const outside = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x7d8a63 }));
-    outside.rotation.x = -Math.PI / 2; outside.position.y = -0.02; this.scene.add(outside);
+    outside.rotation.x = -Math.PI / 2; outside.position.y = -0.3; // well below the arena floor: no z-fighting even with a 16-bit depth buffer this.scene.add(outside);
 
     { // distant city skyline (one draw call, fades into fog) so the arena doesn't sit in an empty field
       const geos: THREE.BufferGeometry[] = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -177,9 +180,10 @@ export class Renderer {
     // ---- view model (rendered in its own pass so it never clips into walls) ----
     this.vmScene.add(new THREE.HemisphereLight(0xdfefff, 0x403830, 1.6));
     const vl = new THREE.DirectionalLight(0xfff0d6, 1.8); vl.position.set(1, 2, 1); this.vmScene.add(vl);
-    const dark = new THREE.MeshLambertMaterial({ color: 0x23262b });
-    const mid = new THREE.MeshLambertMaterial({ color: 0x3a3f46 });
-    const tan = new THREE.MeshLambertMaterial({ color: 0x7a6a4f });
+    // physically based materials for the always-on-screen rifle (metal sheen, matte polymer)
+    const dark = new THREE.MeshStandardMaterial({ color: 0x24272c, metalness: 0.55, roughness: 0.42 });
+    const mid = new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.4, roughness: 0.5 });
+    const tan = new THREE.MeshStandardMaterial({ color: 0x7a6a4f, metalness: 0.0, roughness: 0.85 });
     const part = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); this.gun.add(o); return o; };
     part(0.06, 0.08, 0.36, dark, 0, 0, -0.02);           // receiver
     part(0.055, 0.06, 0.2, tan, 0, -0.005, -0.28);       // handguard
@@ -190,6 +194,14 @@ export class Renderer {
     part(0.05, 0.07, 0.2, tan, 0, -0.01, 0.24);          // stock
     part(0.03, 0.035, 0.09, dark, 0, 0.06, -0.02);       // sight body
     part(0.036, 0.008, 0.012, new THREE.MeshBasicMaterial({ color: 0xff3b30 }), 0, 0.08, -0.06); // sight dot
+    part(0.026, 0.012, 0.3, mid, 0, 0.046, -0.12);      // top rail
+    for (let i = 0; i < 8; i++) part(0.03, 0.006, 0.012, dark, 0, 0.055, -0.25 + i * 0.035); // rail teeth
+    part(0.008, 0.04, 0.008, dark, 0, 0.05, -0.36);      // front sight post
+    part(0.012, 0.02, 0.05, mid, 0.032, 0.015, -0.02);   // ejection port cover
+    part(0.03, 0.016, 0.03, mid, 0, 0.03, 0.12);         // charging handle
+    part(0.035, 0.07, 0.035, tan, 0, -0.065, -0.32).rotation.x = 0.1; // vertical foregrip
+    part(0.047, 0.03, 0.075, dark, 0, -0.17, -0.07).rotation.x = 0.25; // magazine base plate
+    part(0.052, 0.018, 0.1, mid, 0, -0.04, 0.3);         // stock pad
     this.sleeves = new THREE.MeshLambertMaterial({ color: TEAM_COLOR[1] });
     const skin = new THREE.MeshLambertMaterial({ color: 0xd9a47e });
     const glove = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
@@ -304,6 +316,13 @@ export class Renderer {
       if (v.flashT > 0) { v.flashT -= frameMs; if (v.flashT <= 0) v.flash.visible = false; }
     }
     for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); this.players.delete(id); }
+    for (const p of list) { // soft contact shadow under each player, shrinking while they are in the air
+      let b = this.blobs.get(p.id); if (!b) { b = new THREE.Mesh(this.blobGeo, this.blobMat); b.renderOrder = 1; this.scene.add(b); this.blobs.set(p.id, b); }
+      const v = this.players.get(p.id); b.visible = !!v && v.g.visible;
+      const gy = p.y + 0.1 - raycastMap([p.x, p.y + 0.1, p.z], [0, -1, 0], 6); // surface under the feet
+      const k = Math.max(0.3, 1 - (p.y - gy) * 0.35); b.position.set(p.x, gy + 0.03, p.z); b.scale.setScalar(k);
+    }
+    for (const [id, b] of this.blobs) if (!seen.has(id)) { this.scene.remove(b); this.blobs.delete(id); }
   }
 
   // pooled effects: no allocations per shot (avoids GC hitches)

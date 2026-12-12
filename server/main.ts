@@ -27,7 +27,7 @@ function pickRoom(): { game: Game; team: number } {
 }
 const anyGame = () => [...rooms][0];
 const server = http.createServer((req, res) => {
-  if (req.url === '/health') { const game = anyGame(); const t = (game?.stats.tickMs ?? []).slice(-3600).sort((a, b) => a - b); res.end(JSON.stringify({ ok: true, rooms: rooms.size, humans: [...rooms].reduce((n, g) => n + g.humanCount(), 0), tick: game?.tick ?? 0, players: game?.players.size ?? 0, tickP99: t[Math.floor(t.length * 0.99)] ?? 0, tickMax: t[t.length - 1] ?? 0, uptimeTicksVsWall: game ? game.tick / ((performance.now() - startedAt) / TICK_MS) : 0 })); return; }
+  if (req.url === '/health') { const game = anyGame(); const t = (game?.stats.tickMs ?? []).slice(-3600).sort((a, b) => a - b); res.end(JSON.stringify({ ok: true, waiting: queue.length, rooms: rooms.size, humans: [...rooms].reduce((n, g) => n + g.humanCount(), 0), tick: game?.tick ?? 0, players: game?.players.size ?? 0, tickP99: t[Math.floor(t.length * 0.99)] ?? 0, tickMax: t[t.length - 1] ?? 0, uptimeTicksVsWall: game ? game.tick / ((performance.now() - startedAt) / TICK_MS) : 0 })); return; }
   if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   const pathname = (req.url ?? '/').split('?')[0];
   const file = pathname === '/' ? 'index.html' : path.normalize(pathname).replace(/^([/\\])+/, '');
@@ -40,15 +40,43 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false, maxPayload: 4096 });
-wss.on('connection', (ws, req) => {
-  req.socket.setNoDelay(true); // no Nagle delay: send small packets immediately
-  const { game, team } = pickRoom();
+// Matchmaking: a new player waits up to MATCH_WAIT_MS for another human (1v1 + bots).
+// Joins a running room that has one human right away; otherwise pairs with the next arrival;
+// after the wait, starts alone: you + 4 bots vs 5 bots (a later arrival can still join you).
+const MATCH_WAIT_MS = Number(process.env.MATCH_WAIT_MS || 10000);
+type Waiting = { ws: import('ws').WebSocket; msgs: Buffer[]; timer: NodeJS.Timeout | null; place: ((d: Buffer) => void) | null };
+const queue: Waiting[] = [];
+function place(w: Waiting, game: Game, team: number) {
+  if (w.timer) clearTimeout(w.timer);
+  const i = queue.indexOf(w); if (i >= 0) queue.splice(i, 1);
+  const ws = w.ws;
   const id = game.addPlayer('플레이어', false, (b) => { if (ws.readyState === 1 && ws.bufferedAmount < 64 * 1024) ws.send(b); }, team);
   if (id < 0) { ws.close(1013, 'full'); return; }
   game.fillBots();
-  ws.on('message', (data) => game.onMessage(id, data as Buffer));
+  w.place = (d) => game.onMessage(id, d);
+  for (const d of w.msgs) game.onMessage(id, d); w.msgs.length = 0; // hello etc. sent while waiting
   ws.on('close', () => { game.removePlayer(id); if (game.humanCount() === 0) rooms.delete(game); else game.fillBots(); });
+}
+function roomWithOneHuman(): { game: Game; team: number } | null {
+  for (const g of rooms) {
+    const humans = [...g.players.values()].filter(p => !p.bot);
+    if (humans.length > 0 && humans.length < HUMANS_PER_ROOM) { const h0 = humans.filter(p => p.team === 0).length; return { game: g, team: h0 <= humans.length - h0 ? 0 : 1 }; }
+  }
+  return null;
+}
+wss.on('connection', (ws, req) => {
+  req.socket.setNoDelay(true); // no Nagle delay: send small packets immediately
+  const w: Waiting = { ws, msgs: [], timer: null, place: null };
+  ws.on('message', (data) => { if (w.place) w.place(data as Buffer); else if (w.msgs.length < 50) w.msgs.push(data as Buffer); });
+  ws.on('close', () => { if (!w.place) { if (w.timer) clearTimeout(w.timer); const i = queue.indexOf(w); if (i >= 0) queue.splice(i, 1); } });
+  const open = roomWithOneHuman();
+  if (open) { place(w, open.game, open.team); return; }
+  const other = queue.shift();
+  if (other) { const g = newRoom(); const t = Math.random() < 0.5 ? 0 : 1; place(other, g, t); place(w, g, 1 - t); return; }
+  queue.push(w);
+  w.timer = setTimeout(() => { if (!w.place && ws.readyState === 1) place(w, newRoom(), Math.random() < 0.5 ? 0 : 1); }, MATCH_WAIT_MS);
 });
+void pickRoom;
 
 // precise fixed-rate loop (setTimeout drifts; catch up from a high-resolution clock)
 let next = performance.now();
