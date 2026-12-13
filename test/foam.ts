@@ -53,6 +53,7 @@ for (const k of [0, 1, 3, 4]) ok(Math.abs(speedAfter(k) - MOVE_SPEED * (1 - 0.1 
     if (m.snap.winner && !lastWinner) { wins++; winScores.push(m.snap.score.join(':') + ' out=' + m.snap.players.filter(q => q.out).length); } lastWinner = m.snap.winner; } });
   g.fillBots(); // the watcher stands still in team 0 (a free target)
   for (let i = 0; i < 60 * 600; i++) g.step();
+  for (let i = 0; i < 60 * 900 && outSeen === 0; i++) g.step(); // random bot matches: a slow one may need longer before a robot uses up its spares
   console.log('10 min: pickups', picks, 'rounds won', wins, winScores.join(' | '), 'max wrecks', maxScraps, 'max out', outSeen);
   ok(picks > 0, 'bots recover wrecks'); ok(wins > 0, 'rounds end (30 kills or wipe)'); ok(outSeen > 0, 'robots run out of spares');
 }

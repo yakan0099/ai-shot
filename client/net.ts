@@ -40,6 +40,9 @@ export class ClientNet {
   renderTick = 0; interpDelay = 2;
   // ping
   rtt = 0; rttJitter = 0; private lastPing = -1e9;
+  pongs = 0; pingEvery = 1000; // pings answered; ping period (the start-up loading screen pings faster to settle the estimate)
+  /** snapshot arrivals behind the clock/jitter estimate (sync has converged once this window has filled for a moment) */
+  get syncSamples() { return this.arrivals.length; }
   roster = new Map<number, RosterEntry>();
   scores = new Map<number, { kills: number; deaths: number; lives: number; out: boolean; team: number; alive: boolean; drone: boolean }>();
   /** foam grenades in flight (mine predicted from the throw, others' started from the first snapshot that shows them) */
@@ -82,7 +85,7 @@ export class ClientNet {
       const r = this.now() - m.time;
       if (this.rtt === 0) this.rtt = r;
       this.rttJitter += (Math.abs(r - this.rtt) - this.rttJitter) * 0.2;
-      this.rtt += (r - this.rtt) * 0.2;
+      this.rtt += (r - this.rtt) * 0.2; this.pongs++;
     } else if (m.t === S_ROSTER) {
       this.roster.clear(); for (const e of m.list) this.roster.set(e.id, e);
     } else if (m.t === S_SNAP) this.onSnapshot(m.snap);
@@ -159,7 +162,7 @@ export class ClientNet {
   sendChoice(drone: boolean) { this.transport.send(encodeChoice(drone)); }
   tickInput(buttons: number, yaw: number, pitch: number): boolean {
     const now = this.now();
-    if (now - this.lastPing > 1000) { this.lastPing = now; this.transport.send(encodePing(now)); }
+    if (now - this.lastPing > this.pingEvery) { this.lastPing = now; this.transport.send(encodePing(now)); }
     if (!this.connected) return false;
     const inp = quantizeInput({ seq: ++this.seq, buttons, yaw, pitch, viewTick: this.renderTick });
     copyInto(this.prev, this.pred);

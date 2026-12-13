@@ -42,9 +42,9 @@ function refreshSample(d: number) {
   requestAnimationFrame(probe);
 }
 /** idle frames (nothing drawn) until the display rate is known; called at match start, costs ~0.3 s only if the menu was left very quickly */
-function measureRefresh(): Promise<void> {
-  if (refreshN >= 60) return Promise.resolve();
-  return new Promise(res => { let l = 0, k = 0; const f = (t: number) => { if (l) refreshSample(t - l); l = t; if (++k < 40 && refreshN < 60) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); setTimeout(res, 800); });
+function measureRefresh(need = 60): Promise<void> {
+  if (refreshN >= need) return Promise.resolve();
+  return new Promise(res => { let l = 0, k = 0; const f = (t: number) => { if (l) refreshSample(t - l); l = t; if (++k < 100 && refreshN < need) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); setTimeout(res, 1500); });
 }
 const refreshMs = () => refreshEst;
 /** PC whose screen/browser shows only ~60 frames a second: 120 fps is impossible no matter what the game does */
@@ -105,12 +105,29 @@ function prepareRenderer() {
 }
 setTimeout(prepareRenderer, 30);
 
+// ---------- start-up loading screen ----------
+// Play starts only once everything is steady: graphics/shaders ready, display rate known, frames holding the target,
+// connection settled (ping + clock sync). Deliberately shown for at least LOAD_MIN_MS; every wait has a cap, so it never
+// hangs (a step that runs out of time is marked and play starts anyway). Automated browser tests skip the deliberate
+// wait (navigator.webdriver) unless the URL has load=1; test/loading.mjs checks the full flow.
+const LOAD_MIN_MS = 2500;
+const loadFull = !navigator.webdriver || /[?&]load=1\b/.test(location.search);
+const loadUI = {
+  t0: 0,
+  show() { this.t0 = performance.now(); $('loading').style.display = 'flex'; for (const li of $('lsteps').querySelectorAll('li')) { li.className = ''; li.querySelector('span')!.textContent = ''; } this.bar(0); },
+  step(k: string, state: 'run' | 'ok' | 'warn', text = '') { const li = $('lsteps').querySelector(`li[data-k="${k}"]`) as HTMLElement; li.className = state; li.querySelector('span')!.textContent = text; },
+  bar(f: number) { ($('lbar') as HTMLElement).style.width = `${Math.round(100 * Math.min(1, f))}%`; },
+  hide() { $('loading').style.display = 'none'; },
+};
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
 async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transport | null = null) {
   const name = ($('name') as HTMLInputElement).value.trim() || '플레이어';
   localStorage.setItem('aishot.name', name);
   initAudio();
   $('menu').style.display = 'none';
   $('hud').style.display = 'block';
+  loadUI.show(); loadUI.step('gfx', 'run'); (window as any).__loaded = false;
   const canvas = $('c') as HTMLCanvasElement;
   const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), reloadBtn: $('reload'), scopeBtn: $('scopebtn'), touchLayer: $('touch') });
   if (input.isTouch) document.body.classList.add('touch');
@@ -130,7 +147,9 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     input.buttons = () => base() | (performance.now() - nadeTapAt < 120 ? BTN.NADE : 0);
   }
   const r = await prepareRenderer();
-  await measureRefresh();
+  loadUI.step('gfx', 'ok', '완료'); loadUI.bar(0.2); loadUI.step('hz', 'run');
+  await measureRefresh(loadFull ? 60 : 0);
+  loadUI.step('hz', displayCapped() ? 'warn' : 'ok', `${Math.round(1000 / refreshMs())}Hz${displayCapped() ? ' · 모니터/브라우저가 60Hz' : ''}`); loadUI.bar(0.35);
   // drop-in scene: plays inside the respawn wait toward the landing spot the server picked; never delays the spawn
   const dep = new Deploy(r.scene, r.renderer, r.camera);
   let landed = false; // the hero landing already played its impact (sound + dust) before the spawn
@@ -525,13 +544,14 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const ftRing = new Float32Array(240), ftSort = new Float32Array(240); let ftN = 0, ftP50 = 0, ftP99 = 0;
   const pace = { t: 0, n: 0, miss: 0, skip: 1500, good: 0 };
 
+  let loading = true; const loadDts: number[] = []; // start-up loading screen up: no input reaches the game
   const alive0 = () => net.self?.alive !== false;
   const assist = new AimAssist();
   let prevReload = 0;
   /** one simulation tick of local input: predict, send, and play the immediate feedback */
   const doTick = () => {
       if (paused && local) return; // practice/range: simulation is paused too
-      const fired = net.tickInput(killcam || paused ? 0 : input.buttons(), input.yaw, input.pitch);
+      const fired = net.tickInput(killcam || paused || loading ? 0 : input.buttons(), input.yaw, input.pitch);
       if (fired) {
         const dist = r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
         sfxShot(0, 0.15); sfxImpact(dist); rs.shots++; if (range) rangeStats();
@@ -579,6 +599,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     if (c.length) { lockId = c[0].key; sfxLock(true); } else if (lockId) { lockId = ''; sfxLock(false); }
   };
   input.onFirePress = () => {
+    if (loading) return;
     if (alive0() && net.pred.drone && !net.pred.build && !net.pred.frozen && !paused && !killcam) { toggleLock(); return; }
     if (paused || killcam || !alive0() || net.pred.drone || net.pred.frozen > 0 || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
     acc -= TICK_MS; doTick();
@@ -590,6 +611,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     // exactly one refresh per shown frame (even spacing = no micro-stutter).
     const now = vsync && vsync > last - 50 ? vsync : performance.now();
     const rawDt = now - last, dt = Math.max(0, Math.min(100, rawDt)); last = now;
+    if (loading) { loadDts.push(rawDt); if (loadDts.length > 240) loadDts.shift(); input.keys.clear(); input.mouseFire = false; input.scope = false; }
     local?.pump();
     input.frame(dt);
     net.update(dt);
@@ -889,6 +911,44 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   $('boardbtn').addEventListener('click', () => { showBoard(); setTimeout(() => ($('board').style.display = 'none'), 2500); });
   window.__aishot = { net, r, input, local, assist, dep }; (window as any).__ray = (o: number[], d: number[]) => raycastMap(o, d, 40);
   requestAnimationFrame(frame);
+
+  // ---- start-up loading: frames steady at the target, connection settled, then play ----
+  {
+    const rep: Record<string, any> = {}; (window as any).__loadReport = rep;
+    const until = async (cond: () => boolean, maxMs: number, tick?: () => void) => { const t = performance.now(); while (!cond()) { if (performance.now() - t > maxMs) return false; tick?.(); await sleep(50); } return true; };
+    net.pingEvery = 150; // settle the ping estimate quickly
+    loadUI.step('net', 'run', mode === 'online' ? '상대 찾는 중' : '연결 중');
+    // first world state (online: after matchmaking, which has its own screen on top of this one)
+    await until(() => net.connected && net.roster.size > 0 && net.syncSamples > 0, mode === 'online' ? 20000 : 4000);
+    loadUI.bar(0.45);
+    // frames: the real scene renders behind this screen; steady = ≤2% of the last 90 frames miss a refresh
+    // (the automatic quality guard keeps working meanwhile, so a slow GPU gets its lighter level here, not in play)
+    if (local && !range) local.pause(true); // practice: the world waits for us (bots don't start without the player)
+    loadUI.step('frame', 'run', '측정 중');
+    const budget = () => Math.max(refreshMs(), 1000 / (input.isTouch ? 60 : 144));
+    const frameStat = () => { const a = loadDts.slice(-90); const miss = a.filter(d => d > budget() * 1.5).length / Math.max(1, a.length); const so = [...a].sort((x, y) => x - y); return { n: a.length, miss, p50: so[so.length >> 1] ?? 0 }; };
+    loadDts.length = 0;
+    const fOk = !loadFull || await until(() => { const f = frameStat(); return f.n >= 90 && f.miss <= 0.02; }, 6000, () => { const f = frameStat(); loadUI.bar(0.45 + 0.3 * Math.min(1, f.n / 90)); loadUI.step('frame', 'run', `${f.n ? (1000 / f.p50).toFixed(0) : '-'}fps 측정 중`); });
+    { const f = frameStat(); rep.frame = { ok: fOk, fps: f.p50 ? 1000 / f.p50 : 0, miss: f.miss };
+      loadUI.step('frame', fOk ? 'ok' : 'warn', `${f.p50 ? (1000 / f.p50).toFixed(0) : '-'}fps${fOk ? ' 안정' : ' · 시간 초과, 자동 품질 조정 계속'}`); }
+    loadUI.bar(0.75);
+    if (local && !range) { local.pause(false); net.resync(); }
+    // connection: enough answered pings with a steady round trip, and the clock/jitter estimate filled
+    // settled = the round-trip estimate stopped moving (≤10% change over the last 0.5 s) and its spread is moderate
+    const p0 = net.pongs, hist: number[] = [];
+    const nOk = !loadFull || await until(() => { hist.push(net.rtt); const prev = hist[hist.length - 11];
+      return net.pongs - p0 >= 5 && net.syncSamples >= 30 && prev !== undefined && Math.abs(net.rtt - prev) <= Math.max(3, net.rtt * 0.1) && net.rttJitter <= Math.max(15, net.rtt * 0.5); }, 4000,
+      () => loadUI.step('net', 'run', `핑 ${net.rtt.toFixed(0)}ms ±${net.rttJitter.toFixed(0)} · 동기화 ${Math.min(100, Math.round(100 * net.syncSamples / 30))}%`));
+    rep.net = { ok: nOk, rtt: net.rtt, jitter: net.rttJitter, pongs: net.pongs - p0, sync: net.syncSamples };
+    loadUI.step('net', nOk ? 'ok' : 'warn', `핑 ${net.rtt.toFixed(0)}ms ±${net.rttJitter.toFixed(0)}${nOk ? ' 안정' : ' · 불안정, 그대로 시작'}`);
+    net.pingEvery = 1000;
+    if (loadFull) { const left = LOAD_MIN_MS - (performance.now() - loadUI.t0); if (left > 0) { loadUI.bar(0.9); await sleep(left); } }
+    loadUI.bar(1); $('ltip').textContent = '준비 완료 · 출격합니다';
+    if (loadFull) await sleep(350);
+    rep.ms = Math.round(performance.now() - loadUI.t0);
+    loading = false; loadUI.hide(); $('ltip').textContent = '게임이 안정된 상태에서 시작되도록 준비하고 있어요';
+    (window as any).__loaded = true;
+  }
 }
 
 // ---------- menu ----------

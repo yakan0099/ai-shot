@@ -1,6 +1,6 @@
 // Standard pre-push checks: run before every push to main. Stops at the first failure.
 //   build → netcode sim → map/foam rules → frame-rate cap (PC 120 fps can't be held at 60 by the game) →
-//   browser smoke test (PC + mobile, no errors) → docs/index.html is the fresh build (what GitHub Pages serves)
+//   start-up loading screen → browser smoke test (PC + mobile, no errors) → docs/index.html is the fresh build (what GitHub Pages serves)
 // usage: node test/check.mjs        (starts dist/server.mjs on :8080 for the online browser test if none is running)
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -18,6 +18,7 @@ step('netcode sim', 'node', ['dist/sim.mjs', '60']);
 step('maps', 'node', ['dist/maps.mjs']);
 step('foam rules', 'node', ['dist/foam.mjs']);
 if (step('frame-rate cap (fpscap)', 'node', ['test/fpscap.mjs'], [0, 2]) === 2) console.log('  (machine too slow to judge the frame rate: run it on a faster machine before release)');
+step('start-up loading screen', 'node', ['test/loading.mjs', '/tmp']);
 let server = null;
 const up = await fetch('http://localhost:8080/').then(() => true, () => false);
 if (!up) { server = spawn('node', ['dist/server.mjs'], { cwd: root, stdio: 'ignore' }); await new Promise(r => setTimeout(r, 1500)); }
