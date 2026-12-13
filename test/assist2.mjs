@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 960, height: 540 } });
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#play'); await p.waitForTimeout(1500);
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#play'); await p.waitForTimeout(3200) /* + drop-in at match start */;
 let out = [];
 for (let trial = 0; trial < 40 && out.length < 6; trial++) {
   await p.waitForTimeout(300);

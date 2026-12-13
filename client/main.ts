@@ -1,4 +1,4 @@
-import { DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, breakReady, raycastMap, rayPlayer } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -9,9 +9,11 @@ import { InputState } from './input';
 import { Renderer } from './render';
 import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
+import { Deploy } from './deploy';
+import { TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
-import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, sfxDeploy } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -82,6 +84,10 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     input.buttons = () => base() | (on || input.keys.has('KeyG') || performance.now() - tapAt < 120 ? BTN.NADE : 0);
   }
   const r = new Renderer(canvas, input.isTouch);
+  // drop-in scene: plays inside the respawn wait toward the landing spot the server picked; never delays the spawn
+  const dep = new Deploy(r.scene, r.renderer, r.camera);
+  dep.onCue = (c) => sfxDeploy(c);
+  const stopDeploy = () => { dep.stop(); document.body.classList.remove('deploying'); };
   const onResize = () => r.resize(innerWidth, innerHeight);
   addEventListener('resize', onResize); onResize();
 
@@ -250,7 +256,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   let killcam: KillCam | null = null;
   const endKillcam = () => { killcam = null; r.zoom = 0; document.body.classList.remove('killcam'); $('kc').style.display = 'none'; };
   net.onRoundEnd = (k, tick) => {
-    endDeath();
+    endDeath(); stopDeploy();
     const kt = net.roster.get(k.a)?.team ?? 0;
     killcam = new KillCam(net.replayBuf, k.a, k.b, tick, !!k.c, {
       shot: (v, isKiller) => {
@@ -403,7 +409,14 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       m.acc += mv; if (m.acc > 2.3) { m.acc = 0; const dx = q.x - me.x, dz = q.z - me.z; sfxStepAt(Math.hypot(dx, dz), -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); }
     }
   };
-  net.onRespawn = (yaw) => { input.yaw = yaw; input.pitch = 0; if (started) { if (net.pred.drone) sfxDroneLaunch(); else sfxRespawn(); } started = true; };
+  net.onRespawn = (yaw) => {
+    input.yaw = yaw; input.pitch = 0;
+    if (dep.active) { // touchdown: control is back this very frame
+      stopDeploy();
+      if (net.pred.drone) sfxDroneLaunch(); else { sfxDeploy('land'); r.landDust(net.pred.x, net.pred.y, net.pred.z); }
+    } else if (started) { if (net.pred.drone) sfxDroneLaunch(); else sfxRespawn(); }
+    started = true;
+  };
   net.onThrow = () => sfxThrow();
   net.onNadeBurst = (x, y, z, mine) => { r.nadeBurst(x, y, z); const me = net.pred, dx = x - me.x, dz = z - me.z; sfxNadeBurst(mine ? Math.min(6, Math.hypot(dx, dz)) : Math.hypot(dx, dz), -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); };
   let started = false, lastWinner = 0, hbT = 0, wasGround = true, lastVy = 0, wantScopePrev = false;
@@ -457,7 +470,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     remoteSteps(remotes);
     r.setScraps(net.scraps, dt); r.setNades(net.nades);
     { const dr = alive0() && !!net.pred.drone && !killcam; document.body.classList.toggle('drone', dr); document.body.classList.toggle('dronedown', dr && net.pred.frozen > 0); }
-    if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
+    if (net.winner !== lastWinner) { if (!net.winner && lastWinner) r.quietDeaths(600); if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
     hbT -= dt; if (alive0() && !net.pred.drone && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
     if (settings.assist && !net.pred.drone && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
       const sp = net.selfRenderPos(Math.max(0, acc) / TICK_MS);
@@ -501,7 +514,25 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
       r.setSleeves(true);
       if (death && alive) endDeath();
-      if (death) {
+      { // drop-in: from the carrier bay to the landing spot (first-person view at the spawn on the last frame)
+        const sf = net.self;
+        const want = settings.deploy && !range && !alive && !!sf && sf.spawn > 0 && !net.winner;
+        if (want && !dep.active) {
+          const drone = !!net.scores.get(net.id)?.out, s = TEAM_SPAWNS[net.myTeam]?.[sf!.spawn - 1];
+          if (s) {
+            const lead = drone ? DEPLOY_DRONE_TICKS : DEPLOY_TICKS;
+            dep.start(s[0], drone ? Math.max(s[1], 0) + DRONE_SPAWN_Y : s[1], s[2], net.myTeam === 0 ? -Math.PI / 2 : Math.PI / 2, drone, (lead - sf!.respawn) * TICK_MS / 1000);
+            endDeath(); document.body.classList.add('deploying');
+            $('cinecap').textContent = drone ? '드론 사출' : '강하 투입'; $('cinesub').textContent = drone ? 'LAUNCH' : 'DROP IN';
+          }
+        } else if (dep.active && !want) stopDeploy();
+      }
+      if (dep.active) {
+        const pose = dep.update(dt);
+        r.updatePlayers(remotes, net.myTeam, dt);
+        updateHurt(dt);
+        r.render(dt, pose, pose.yaw, pose.pitch, false, pose.roll);
+      } else if (death) {
         death.t += dt;
         const T = death.t / 1000;
         const slow = T < 1.3 ? 0.3 : Math.min(1, 0.3 + (T - 1.3) * 1.2); // slow motion, then back to normal
@@ -595,7 +626,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
       const mine = net.myTeam;
       // robots left per side = spare robots + robots still on the field
-      const left = [0, 0]; for (const q of net.scores.values()) { if (q.team !== 0 && q.team !== 1) continue; left[q.team === mine ? 0 : 1] += q.lives + (q.alive && !q.drone ? 1 : 0); }
+      const left = [0, 0]; for (const q of net.scores.values()) { if (q.team !== 0 && q.team !== 1) continue; left[q.team === mine ? 0 : 1] += q.lives + (q.alive ? (q.drone ? 0 : 1) : (q.out ? 0 : 1)); } // a dead robot with spares is already dropping in
       const scoreKey = `${net.score[mine]}:${net.score[1 - mine]}:${left[0]}:${left[1]}`;
       if (scoreKey !== lastScoreKey) { lastScoreKey = scoreKey; $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 또는 전멸</b><span>아군 · 상대</span><span class="spare">남은 기체 <b style="color:#5aa8ff">${left[0]}</b> : <b style="color:#ff6b61">${left[1]}</b></span></div><div class="t r num">${net.score[1 - mine]}</div>`; }
       { const me = net.scores.get(net.id); const n = me ? me.lives : LIVES; const key = `${n}|${me?.out}`;
@@ -625,7 +656,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); });
   $('boardbtn').addEventListener('click', () => { showBoard(); setTimeout(() => ($('board').style.display = 'none'), 2500); });
-  window.__aishot = { net, r, input, local, assist };
+  window.__aishot = { net, r, input, local, assist, dep };
   requestAnimationFrame(frame);
 }
 

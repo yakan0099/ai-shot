@@ -79,7 +79,7 @@ export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
   return null;
 }
 
-export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; drone: number; nades: number; nadeCd: number; alive: boolean; respawn: number; }
+export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; drone: number; nades: number; nadeCd: number; alive: boolean; respawn: number; /** pre-picked landing spot while waiting to respawn: TEAM_SPAWNS[team] index + 1 (0 = not yet) */ spawn: number; }
 export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; lives: number; out: boolean; drone: boolean; }
 export interface GameEvent { type: number; a: number; b: number; c: number; }
 export interface Scrap { id: number; x: number; y: number; z: number; }
@@ -94,7 +94,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   const m = s.self;
   // self state as f64 for position/velocity so reconciliation is exact
   w.f64(m.x).f64(m.y).f64(m.z).f64(m.vx).f64(m.vy).f64(m.vz);
-  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0) | (m.drone ? 4 : 0)).u8(m.nades).u8(m.nadeCd).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.foam).u8(m.hard).u16(m.frozen).u16(m.foamT).u16(m.respawn);
+  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0) | (m.drone ? 4 : 0)).u8(m.nades).u8(m.nadeCd).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.foam).u8(m.hard).u16(m.frozen).u16(m.foamT).u16(m.respawn).u8(m.spawn);
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.foam).u8(p.ft)
@@ -135,8 +135,8 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
   if (t === S_SNAP) {
     const tick = r.u32(), ack = r.u32(); const score: [number, number] = [r.u16(), r.u16()]; const winner = r.u8(), roundTimer = r.u16();
     const x = r.f64(), y = r.f64(), z = r.f64(), vx = r.f64(), vy = r.f64(), vz = r.f64();
-    const fl = r.u8(); const nades = r.u8(), nadeCd = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), foam = r.u8(), hard = r.u8(), frozen = r.u16(), foamT = r.u16(), respawn = r.u16();
-    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), drone: fl & 4 ? 1 : 0, nades, nadeCd, fireCd, ammo, reload, foam, hard, frozen, foamT, respawn };
+    const fl = r.u8(); const nades = r.u8(), nadeCd = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), foam = r.u8(), hard = r.u8(), frozen = r.u16(), foamT = r.u16(), respawn = r.u16(), spawn = r.u8();
+    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), drone: fl & 4 ? 1 : 0, nades, nadeCd, fireCd, ammo, reload, foam, hard, frozen, foamT, respawn, spawn };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
       const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u16();

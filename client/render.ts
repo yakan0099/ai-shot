@@ -299,6 +299,14 @@ export class Renderer {
     return { dg: null, rotors: [], dpod: null, tilt: 0, roll: 0, badge, ring, mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
   }
 
+  /** dust ring at a landing robot's feet (pooled puffs) */
+  landDust(x: number, y: number, z: number) {
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; this.puff({ x: x + Math.cos(a) * 0.55, y: y + 0.15, z: z + Math.sin(a) * 0.55 }, 0xb8ae9c, 0.9); }
+  }
+  /** new round: every robot leaves the field to drop in again; that is not a destruction, so no explosions for a moment */
+  private quietT = 0;
+  quietDeaths(ms: number) { this.quietT = ms; }
+
   /** own robot blows up (my death): same explosion others see */
   explodeAt(x: number, y: number, z: number) {
     const floor = y + 0.1 - raycastMap([x, y + 0.1, z], [0, -1, 0], 6);
@@ -359,7 +367,7 @@ export class Renderer {
       this.zoneTeam = myTeam;
       this.zones.forEach((z, i) => (z.material as THREE.MeshBasicMaterial).color.setHex(TEAM_COLOR[i === myTeam ? 1 : 0]));
     }
-    const seen = this.seen; seen.clear();
+    const seen = this.seen; seen.clear(); this.quietT -= frameMs;
     this.foamFx.begin();
     for (const p of list) {
       seen.add(p.id);
@@ -375,10 +383,13 @@ export class Renderer {
       if (!frozen) { v.legL.rotation.x = Math.sin(v.phase) * amp; v.legR.rotation.x = -Math.sin(v.phase) * amp; }
       v.floor = p.y + 0.1 - raycastMap([p.x, p.y + 0.1, p.z], [0, -1, 0], 6); // surface under the feet
       // destroyed: the hardened shell detonated (every kill is a detonation)
-      if (v.alive && !p.alive) { v.deathT = 0; this.foamFx.explode(new THREE.Vector3(p.x, p.y, p.z), v.floor); }
+      if (v.alive && !p.alive) { v.deathT = 0; if (this.quietT <= 0) this.foamFx.explode(new THREE.Vector3(p.x, p.y, p.z), v.floor); }
       // broke out of the set foam
       if (p.alive && v.alive && v.foam.frozenPrev && !frozen) { this.foamFx.shatter(new THREE.Vector3(p.x, p.y, p.z), v.floor); v.foam.frozenPrev = false; }
-      if (!v.alive && p.alive) { v.foam = newFoamView(p.id); } // respawned: clean robot
+      if (!v.alive && p.alive) { // respawned: clean robot; a robot that drops in from the carrier leaves a streak from the sky and kicks up dust
+        v.foam = newFoamView(p.id);
+        if (!p.drone) { this.tracer(new THREE.Vector3(p.x, p.y + 28, p.z), new THREE.Vector3(p.x, p.y + 0.6, p.z), mate ? 0x9cc8ff : 0xffb0a0, 0.05, 0.6, 220); this.landDust(p.x, p.y, p.z); }
+      }
       v.alive = p.alive;
       if (p.drone && !v.dg) this.buildDrone(v, mate);
       if (v.dg) v.dg.visible = p.alive && p.drone;
@@ -584,13 +595,13 @@ export class Renderer {
     if (v) { v.flash.visible = true; v.flash.material.rotation = Math.random() * 6; v.flashT = 50; }
   }
 
-  render(frameMs: number, eye: { x: number; y: number; z: number }, yaw: number, pitch: number, alive: boolean) {
+  render(frameMs: number, eye: { x: number; y: number; z: number }, yaw: number, pitch: number, alive: boolean, roll = 0) {
     const dt = frameMs / 1000;
     // camera shake from own fire (tiny, purely visual)
     this.shake = Math.max(0, this.shake - dt * 6);
     const sh = 0;
     this.camera.position.set(eye.x, eye.y, eye.z);
-    this.camera.rotation.set(pitch + (Math.random() - 0.5) * sh, yaw + (Math.random() - 0.5) * sh, 0);
+    this.camera.rotation.set(pitch + (Math.random() - 0.5) * sh, yaw + (Math.random() - 0.5) * sh, roll);
 
     // view model: recoil spring, bob, sway, reload dip
     this.recoilV -= this.recoil * 180 * dt + this.recoilV * 14 * dt;

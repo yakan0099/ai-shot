@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 960, height: 540 } });
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#play'); await p.waitForTimeout(1500);
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#play'); await p.waitForTimeout(3200) /* + drop-in at match start */;
 const errAngle = () => p.evaluate(() => { const a = window.__aishot, me = a.net.pred; let best = null;
   for (const r of a.net.remotes()) { if (!r.alive || r.team === a.net.myTeam) continue; const dx = r.x - me.x, dz = r.z - me.z; const want = Math.atan2(-dx, -dz); let d = want - a.input.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (!best || Math.abs(d) < Math.abs(best)) best = d; }
   return best === null ? null : best * 180 / Math.PI; });

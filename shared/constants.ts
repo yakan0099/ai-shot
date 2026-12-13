@@ -30,6 +30,10 @@ export const BREAK_TICKS = 300;
 export const FOAM_DECAY_DELAY = 240;
 export const FOAM_DECAY_EVERY = 60;
 export const RESPAWN_TICKS = 180; // 3s: room for the death sequence
+/** the landing spot is picked this many ticks before a robot respawns so the client can play the drop-in (assembled in a carrier, falls, lands) inside the existing wait */
+export const DEPLOY_TICKS = 96; // 1.6s
+/** same for a drone launch (shorter: drones respawn after 2s) */
+export const DEPLOY_DRONE_TICKS = 60;
 export const MAX_REWIND_TICKS = 30; // 500ms
 export const WEAPON_RANGE = 200;
 /** extra hitbox margin for human shooters (aim forgiveness; no recoil/spread exists) */

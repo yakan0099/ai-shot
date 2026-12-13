@@ -20,10 +20,10 @@ function colored(geo: THREE.BufferGeometry, color: number) {
   g.deleteAttribute('uv');
   return g;
 }
-function box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
+export function box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
   const g = new THREE.BoxGeometry(w, h, d); if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz))); g.translate(x, y, z); return colored(g, color);
 }
-function cyl(r: number, h: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0, seg = 10) {
+export function cyl(r: number, h: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0, seg = 10) {
   const g = new THREE.CylinderGeometry(r, r, h, seg); if (rx || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, 0, rz))); g.translate(x, y, z); return colored(g, color);
 }
 

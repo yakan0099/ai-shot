@@ -113,6 +113,12 @@ body.killcam #rl,body.killcam #rldone{display:none!important}
 @keyframes dbig{0%{opacity:0;transform:scale(3);filter:blur(6px)}60%{opacity:1;transform:scale(.94);filter:blur(0)}100%{opacity:1;transform:scale(1)}}
 @keyframes deli{to{opacity:.9}}
 @keyframes dsl{to{width:min(520px,80vw)}}
+#cine{position:fixed;inset:0;pointer-events:none;z-index:7;display:none}
+#cine i{position:absolute;left:0;right:0;height:9vh;background:#000}#cine .bt{top:0}#cine .bb{bottom:0}
+#cine .cap{position:absolute;left:0;right:0;bottom:calc(9vh + 14px);text-align:center;color:#fff;text-shadow:0 2px 6px #000}
+#cine .cap b{display:block;font:400 30px "Black Han Sans",sans-serif;letter-spacing:8px}#cine .cap span{font:700 12px Rajdhani,sans-serif;letter-spacing:8px;opacity:.75}
+body.deploying #cine{display:block}
+body.deploying #dead,body.deploying #foambox,body.deploying #cross,body.deploying #hz,body.deploying .arc,body.deploying #hitmark,body.deploying #scope,body.deploying #freeze,body.deploying #foamhard,body.deploying #foamwet{display:none!important}
 body.dying #foambox,body.dying #cross,body.dying #hz,body.dying .arc,body.dying #hitmark,body.dying #scope{display:none!important}
 canvas.dying{filter:grayscale(var(--gs,0)) contrast(calc(1 + var(--gs,0) * .2)) brightness(calc(1 - var(--gs,0) * .12))}
 #board{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(10,14,20,.88);padding:14px 20px;border-radius:12px;display:none;z-index:9;min-width:300px}
@@ -251,7 +257,7 @@ body.touch.drone #dronehud{top:96px}body.touch #dronehud .t{font-size:20px}body.
     <div class="logo">AI<span>SHOT</span></div></div>
   <div class="panel">
     <h2>출격 준비</h2>
-    <div class="sub"><b id="ver">v1.3.0 폼탄</b> · 5대5 팀전 · 30킬 또는 상대 로봇 전멸</div>
+    <div class="sub"><b id="ver">v1.4.0 강하</b> · 5대5 팀전 · 30킬 또는 상대 로봇 전멸</div>
     <label for="name">닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
     <label for="ping">연습 모드 네트워크 환경 (렉 체감 테스트)</label>
     <select id="ping">
@@ -286,6 +292,7 @@ body.touch.drone #dronehud{top:96px}body.touch #dronehud .t{font-size:20px}body.
   <div id="foamwet"></div><div id="foamhard"></div><div id="foamflash"></div>
   <div id="freeze"><svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="70" class="bg"/><circle cx="80" cy="80" r="70" class="fg" id="frfg"/></svg><div id="ficon"></div><div id="fkey"><b id="fkeyb">SPACE</b><span>깨고 나오기</span></div></div>
   <div id="ammobox"><div id="ammo" class="num">30</div><div id="rbw"><div id="reloadbar"></div></div><div id="nadebox"><span id="nadeicons"></span> 폼수류탄 <kbd>G</kbd></div></div>
+  <div id="cine"><i class="bt"></i><i class="bb"></i><div class="cap"><b id="cinecap">강하 투입</b><span id="cinesub">DROP IN</span></div></div>
   <div id="dead"><div class="eli">SIGNAL LOST</div><div class="big">기체 파괴</div><div class="slash"></div><div class="s" id="killer"></div><div class="s" id="respline">리스폰까지 <span id="respawn" class="num"></span>초</div><div class="s" id="spareline"></div></div>
   <div id="board"></div><div id="score"></div><div id="banner"></div>
   <div id="touch"></div><div id="joy"><div id="knob"></div></div>

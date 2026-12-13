@@ -244,3 +244,17 @@ export function droneHum(level: number, pan: number, speed: number) {
   hum.p.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
   const f = 150 + Math.min(1, speed / 11) * 90; hum.o1.frequency.setTargetAtTime(f, t, 0.1); hum.o2.frequency.setTargetAtTime(f * 1.51, t, 0.1);
 }
+
+// ---- drop-in deployment (carrier bay assembly, hatch, fall, touchdown) ----
+export function sfxDeploy(c: 'clank' | 'power' | 'hatch' | 'drop' | 'retro' | 'spin' | 'land') {
+  if (!ctx) return; const t = ctx.currentTime, o = out(0);
+  switch (c) {
+    case 'clank': noise(o, t, 0.09, 0.32, 'bandpass', 2600, 3); tone(o, t, 240, 170, 0.12, 0.14, 'square'); break;
+    case 'power': tone(o, t, 180, 820, 0.3, 0.09, 'sawtooth'); tone(o, t + 0.05, 420, 1250, 0.22, 0.06, 'sine'); break;
+    case 'hatch': tone(o, t, 880, 880, 0.08, 0.08, 'square'); tone(o, t + 0.1, 660, 660, 0.08, 0.08, 'square'); noise(o, t, 0.35, 0.22, 'highpass', 2500); break;
+    case 'drop': noise(o, t, 0.95, 0.4, 'bandpass', 700, 0.6); noise(o, t + 0.1, 0.8, 0.25, 'lowpass', 300); break;
+    case 'retro': noise(o, t, 0.22, 0.45, 'lowpass', 900); tone(o, t, 120, 60, 0.2, 0.2, 'sawtooth'); break;
+    case 'spin': tone(o, t, 140, 480, 0.4, 0.14, 'sawtooth'); break;
+    case 'land': noise(o, t, 0.4, 0.75, 'lowpass', 420); tone(o, t, 85, 32, 0.35, 0.45, 'sine'); noise(o, t + 0.02, 0.18, 0.25, 'bandpass', 1800, 2); break;
+  }
+}

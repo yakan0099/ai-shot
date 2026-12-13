@@ -10,8 +10,9 @@ export interface Settings {
   quality: 'auto' | 'high' | 'low';
   stats: boolean;     // network/fps line
   assist: boolean;    // fire-held aim assist
+  deploy: boolean;    // drop-in scene while waiting to respawn
 }
-const DEF: Settings = { sens: 2.2, touchSens: 5.5, scopeSens: 1, volume: 0.8, sfx: 1, voice: true, fov: 90, quality: 'auto', stats: true, assist: true };
+const DEF: Settings = { sens: 2.2, touchSens: 5.5, scopeSens: 1, volume: 0.8, sfx: 1, voice: true, fov: 90, quality: 'auto', stats: true, assist: true, deploy: true };
 const KEY = 'aishot.settings';
 
 function load(): Settings {
@@ -40,6 +41,7 @@ const ROWS: Row[] = [
   { k: 'sfx', label: '효과음', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
   { k: 'voice', label: '헤드샷 음성' },
   { k: 'assist', label: '연사 에임 보정' },
+  { k: 'deploy', label: '투입 연출 (수송선 강하)' },
   { k: 'stats', label: '핑/FPS 표시' },
   { k: 'quality', label: '그래픽 품질', opts: [['auto', '자동'], ['high', '높음'], ['low', '낮음 (빠름)']] },
 ];

@@ -4,7 +4,7 @@ const url = process.argv[2] ?? 'http://localhost:8080/';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 960, height: 540 } });
 p.on('pageerror', e => console.log('PAGEERROR', e.message));
-await p.goto(url); await p.click('#play'); await p.waitForTimeout(4000);
+await p.goto(url); await p.click('#play'); await p.waitForTimeout(5700) /* + drop-in at match start */;
 const r = await p.evaluate(async () => {
   const a = window.__aishot, R = a.r, gl = R.renderer.getContext();
   R.setPixelRatio(1); R.resize(innerWidth, innerHeight);
