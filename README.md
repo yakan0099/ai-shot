@@ -8,6 +8,7 @@
 - 네트코드 검수(가상 시간, 5개 네트워크 시나리오): `node dist/sim.mjs 60`
 - 실제 WebSocket 검수: 서버 실행 후 `node dist/ws-test.mjs` (`DELAY=40` 으로 편도 지연 추가)
 - 브라우저 검수: `node test/browser.mjs /tmp`
+- **푸시 전 표준 검사(필수)**: `npm run check` = 빌드 → 네트코드 sim → 맵·폼 규칙 → 프레임 상한 검사(`test/fpscap.mjs`: 제한 없는 브라우저에서 게임이 100fps 이상·매 프레임 렌더·화면 주사율 100Hz 이상으로 인식, 60Hz 화면이면 안내 표시) → 브라우저 PC/모바일 오류 0 → docs/index.html 최신 빌드 확인. 하나라도 실패하면 푸시 금지
 
 ## 전투 규칙 (폼탄)
 미래 로봇 전쟁, 사람은 원격 조종. 총알은 화학 폼탄이라 맞아도 바로 죽지 않습니다.

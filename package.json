@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.mjs all",
     "server": "node dist/server.mjs",
-    "host": "node build.mjs all && node dist/server.mjs"
+    "host": "node build.mjs all && node dist/server.mjs",
+    "check": "node test/check.mjs"
   },
   "keywords": [],
   "author": "",
