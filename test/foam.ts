@@ -1,5 +1,5 @@
 // Headless rules check for the sticky-foam combat (server + shared physics only).
-import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, CHOICE_TICKS } from '../shared/constants';
+import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, CHOICE_TICKS, DRONE_SPAWN_Y } from '../shared/constants';
 import { TEAM_SPAWNS } from '../shared/map';
 import { applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
 import { EV_BUILT, EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C, encodeChoice } from '../shared/protocol';
@@ -117,6 +117,13 @@ const X0 = -26, Z0 = -16; // open ground on the map
   for (let i = 0; i < 3; i++) E.queue.push({ seq: ++s2, buttons: i === 0 ? BTN.FIRE : 0, yaw, pitch, viewTick: g.tick + i - 1 });
   feed(10, 0); for (let i = 0; i < 10; i++) g.step();
   ok(!A.alive && evs.some(q => q.type === EV_HIT && (q.c & HIT_DOWN) && q.b === a) && evs.some(q => q.type === EV_KILL && (q.c & KILL_DRONE) && q.b === a), 'one hit on the half-built robot (robot-size hitbox) wrecks it');
+  // cruising drone (spawn height, not aiming down) flying near a wreck also picks it up
+  evs.length = 0; E.alive = false; E.respawn = 1e9; put(); g.scraps.length = 0; A.state.y = DRONE_SPAWN_Y; g.scraps.push({ id: 98, x: X0 + 1.7, y: 0, z: Z0 - 1 });
+  feed(3, 0); for (let i = 0; i < 3; i++) g.step();
+  ok(A.state.build > 0 && A.state.y < 0.5 && evs.some(q => q.type === EV_PICKUP && q.c === 1), 'drone cruising at spawn height within 2m of a wreck starts assembling (snapped to the ground)');
+  // far above (> SCRAP_DRONE_H) does not
+  evs.length = 0; put(); g.scraps.length = 0; A.state.y = 5; g.scraps.push({ id: 97, x: X0, y: 0, z: Z0 }); feed(2, 0); g.step(); g.step();
+  ok(A.state.build === 0 && !evs.some(q => q.type === EV_PICKUP), 'drone high overhead (5m) does not pick up');
 }
 // 11. long match with drones and grenades
 {

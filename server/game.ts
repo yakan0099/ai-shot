@@ -1,6 +1,6 @@
 import {
   BUILD_TICKS, DRONE_HEIGHT, DRONE_RAM_R, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
-  LIVES, MAX_SCRAPS, SCRAP_PICK_R, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
+  LIVES, MAX_SCRAPS, SCRAP_PICK_R, SCRAP_DRONE_R, SCRAP_DRONE_H, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   BTN, CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
@@ -243,7 +243,8 @@ export class Game {
       for (let i = 0; i < this.scraps.length; i++) {
         const c = this.scraps[i];
         const dy = p.state.y - c.y;
-        if (Math.hypot(c.x - p.state.x, c.z - p.state.z) < SCRAP_PICK_R && (p.state.drone ? dy > -0.5 && dy < 2 : Math.abs(dy) < 1.6)) {
+        const hd = Math.hypot(c.x - p.state.x, c.z - p.state.z);
+        if (p.state.drone ? hd < SCRAP_DRONE_R && dy > -0.5 && dy < SCRAP_DRONE_H : hd < SCRAP_PICK_R && Math.abs(dy) < 1.6) {
           this.scraps.splice(i, 1); this.scrapDirty = true;
           const rebuilt = !!p.state.drone;
           if (rebuilt) {

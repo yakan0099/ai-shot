@@ -276,3 +276,11 @@ export function sfxBuilt(dist = 0, pan = 0) {
 }
 /** drone target lock: two rising beeps; unlock: one low beep */
 export function sfxLock(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); if (on) { tone(o, t, 1400, 1400, 0.06, 0.14, 'square'); tone(o, t + 0.08, 2100, 2100, 0.1, 0.14, 'square'); } else tone(o, t, 700, 500, 0.12, 0.1, 'square'); }
+/** my wreck recovery (+1 spare): parts clatter in, a deep lock-in thump and a bright rising confirm */
+export function sfxSpareUp() {
+  if (!ctx) return; const t = ctx.currentTime, o = out(0);
+  for (let i = 0; i < 6; i++) noise(o, t + i * 0.035, 0.035, 0.35, 'bandpass', 1800 + Math.random() * 2400, 5);
+  tone(o, t + 0.22, 160, 60, 0.22, 0.7); noise(o, t + 0.22, 0.1, 0.4, 'lowpass', 700);
+  [784, 988, 1175, 1568].forEach((f, i) => tone(o, t + 0.3 + i * 0.06, f, f, 0.22, 0.16, 'triangle'));
+  tone(o, t + 0.3, 392, 784, 0.4, 0.08, 'sawtooth');
+}

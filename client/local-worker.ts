@@ -36,6 +36,8 @@ self.onmessage = (ev: MessageEvent) => {
   else if (m.t === 'params') { up.params = m.params; down.params = m.params; }
   else if (m.t === 'score' && game) game.score = m.score; // test hook
   else if (m.t === 'droneme' && game) { const p = game.players.get(pid); if (p) { p.lives = 0; p.out = true; p.state.drone = 1; p.state.y += 3; p.state.nades = 0; } } // test hook: fly a drone now
+  else if (m.t === 'scrapat' && game) { const p = game.players.get(pid); if (p) game.scraps.push({ id: 202, x: p.state.x + (m.dx || 0), y: 0, z: p.state.z + (m.dz || 0) }); } // test hook: a wreck nearby
+  else if (m.t === 'scrapme' && game) { const p = game.players.get(pid); if (p) game.scraps.push({ id: 201, x: p.state.x, y: p.state.y, z: p.state.z }); } // test hook: a wreck under my feet
   else if (m.t === 'buildme' && game) { const p = game.players.get(pid); if (p) { p.lives = 0; p.out = true; p.state.drone = 1; p.state.nades = 0; game.scraps.push({ id: 200, x: p.state.x, y: p.state.y, z: p.state.z }); } } // test hook: land my drone on a wreck now
   else if (m.t === 'spares' && game) { for (const p of game.players.values()) if (p.bot) p.lives = Math.min(p.lives, m.n); } // test hook
   else if (m.t === 'killme' && game) { const p = game.players.get(pid); if (p) (game as any).kill(null, p); } // test hook: lose my robot now

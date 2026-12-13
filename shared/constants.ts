@@ -60,6 +60,9 @@ export const LIVES = 5;
 /** wrecks dropped where a robot was destroyed; walking over one recovers parts for +1 spare robot */
 export const SCRAP_PICK_R = 1.3;
 export const MAX_SCRAPS = 16;
+/** a drone picks a wreck up from cruising height: wider and taller reach than a robot walking over it */
+export const SCRAP_DRONE_R = 2.0;
+export const SCRAP_DRONE_H = 3.6;
 
 
 // ---- kamikaze drone (a player with no spare robots left flies one; unlimited respawns) ----

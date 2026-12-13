@@ -13,7 +13,7 @@ import { Deploy } from './deploy';
 import { TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
-import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, sfxDeploy, sfxBuild, sfxBuilt, sfxLock } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -255,8 +255,15 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       const c = net.scraps.find(q => q.id === e.b);
       if (c) r.pickupFx(c.x, c.y, c.z);
       if (e.c) { if (e.a === net.id) sfxBuild(0, 0); else { const pl = placeOf(e.a); sfxBuild(pl.dist, pl.pan); } }
-      if (e.a === net.id) { sfxPickup(0, 0); killNote(e.c ? '잔해 확보 · 로봇 재조립 시작' : '+1 예비 기체 · 잔해 회수', 'pickup'); const l = $('lives'); l.classList.remove('pop'); void l.offsetWidth; l.classList.add('pop'); }
-      else { const pl = placeOf(e.a); sfxPickup(Math.max(2, pl.dist), pl.pan); }
+      if (e.a === net.id) {
+        if (e.c) { sfxPickup(0, 0); killNote('잔해 확보 · 로봇 재조립 시작', 'pickup'); }
+        else spareUp();
+      } else { const pl = placeOf(e.a); sfxPickup(Math.max(2, pl.dist), pl.pan); }
+      { // everyone sees who recovered parts (an enemy stocking up is worth knowing)
+        const div = document.createElement('div'); div.className = e.a === net.id ? 'mine' : '';
+        div.innerHTML = `<span class="${tc(e.a)}">${esc(nameOf(e.a))}</span> <i class="rc">♻ ${e.c ? '잔해로 로봇 재조립' : '잔해 회수 +1'}</i>`;
+        feed.prepend(div); setTimeout(() => div.remove(), 5000); while (feed.children.length > 5) feed.lastChild!.remove();
+      }
     } else if (e.type === EV_BUILT) {
       if (e.a === net.id) { sfxBuilt(0, 0); killNote('로봇 재조립 완료!', 'pickup'); }
       else { const pl = placeOf(e.a); sfxBuilt(pl.dist, pl.pan); }
@@ -265,6 +272,16 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }
   };
   let streak = 0; let lastScoreKey = '';
+  /** +1 spare robot: big popup in the middle, teal edge flash, the spare counter jumps and glows, the new icon drops in */
+  const spareUp = () => {
+    sfxSpareUp();
+    const n = net.scores.get(net.id)?.lives ?? 0; // the snapshot carrying this event already counted the new spare
+    $('pickn').textContent = `예비 기체 ${n}대`;
+    for (const id of ['pickpop', 'pickflash']) { const el = $(id); el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
+    const l = $('lives'); l.classList.remove('pop', 'glow'); void l.offsetWidth; l.classList.add('pop', 'glow');
+    (window as any).__spareNew = performance.now();
+    r.pickupFx(net.pred.x, net.pred.y, net.pred.z);
+  };
   // ---- own death sequence: slow motion, colour drains, camera lifts out of the body, big title ----
   let death: { t: number; x: number; y: number; z: number; yaw: number } | null = null;
   const canvasEl = document.querySelector('canvas') as HTMLCanvasElement;
@@ -565,6 +582,14 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         cm.style.display = sc && !sc.behind ? 'block' : 'none'; if (sc && !sc.behind) { cm.style.left = sc.x + 'px'; cm.style.top = sc.y + 'px'; }
       }
     }
+    { // drone: point out the nearest wreck (landing on it rebuilds a robot)
+      const pr = net.pred, flying = alive0() && !!pr.drone && !pr.build && !pr.frozen && !killcam && !paused;
+      const sm = $('scrapmark'); let best: { x: number; y: number; z: number } | null = null, bd = 40;
+      if (flying) for (const c of net.scraps) { const d = Math.hypot(c.x - pr.x, c.y - pr.y, c.z - pr.z); if (d < bd) { bd = d; best = c; } }
+      const sc = best ? r.project(best.x, best.y + 0.6, best.z) : null;
+      if (best && sc && !sc.behind) { sm.style.display = 'block'; sm.style.left = sc.x + 'px'; sm.style.top = sc.y + 'px'; $('scrapd').textContent = `${bd.toFixed(0)}m`; }
+      else sm.style.display = 'none';
+    }
     acc += dt;
     let ticks = 0;
     while (acc >= TICK_MS && ticks < 6) { acc -= TICK_MS; ticks++; doTick(); }
@@ -729,8 +754,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       const left = [0, 0]; for (const q of net.scores.values()) { if (q.team !== 0 && q.team !== 1) continue; left[q.team === mine ? 0 : 1] += q.lives + (q.alive ? (q.drone ? 0 : 1) : (q.out ? 0 : 1)); } // a dead robot with spares is already dropping in
       const scoreKey = `${net.score[mine]}:${net.score[1 - mine]}:${left[0]}:${left[1]}`;
       if (scoreKey !== lastScoreKey) { lastScoreKey = scoreKey; $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 또는 전멸</b><span>아군 · 상대</span><span class="spare">남은 기체 <b style="color:#5aa8ff">${left[0]}</b> : <b style="color:#ff6b61">${left[1]}</b></span></div><div class="t r num">${net.score[1 - mine]}</div>`; }
-      { const me = net.scores.get(net.id); const n = me ? me.lives : LIVES; const key = `${n}|${me?.out}`;
-        if ((window as any).__livesKey !== key) { (window as any).__livesKey = key; $('lives').innerHTML = me?.out ? '<span>예비 기체 0 · 드론 출격 중</span>' : `${'<i></i>'.repeat(Math.min(9, n))}${n < LIVES ? '<i class="x"></i>'.repeat(LIVES - n) : ''}<span>예비 기체 ${n}</span>`; } }
+      { const me = net.scores.get(net.id); const n = me ? me.lives : LIVES; const key = `${n}|${me?.out}|${performance.now() - ((window as any).__spareNew ?? -1e9) < 1500}`;
+        if ((window as any).__livesKey !== key) { (window as any).__livesKey = key;
+          const fresh = performance.now() - ((window as any).__spareNew ?? -1e9) < 1500 && !me?.out, shown = Math.min(9, n);
+          $('lives').innerHTML = me?.out ? '<span>예비 기체 0 · 드론 출격 중</span>'
+            : `${'<i></i>'.repeat(Math.max(0, shown - (fresh ? 1 : 0)))}${fresh && shown ? '<i class="new"></i>' : ''}${n < LIVES ? '<i class="x"></i>'.repeat(LIVES - n) : ''}<span>예비 기체 <b>${n}</b></span>${fresh ? '<em class="plus">+1</em>' : ''}`; } }
       { const k = `${pr.nades}`; if ((window as any).__nadeKey !== k) { (window as any).__nadeKey = k; $('nadeicons').innerHTML = '<i></i>'.repeat(pr.nades) + '<i class="x"></i>'.repeat(Math.max(0, NADES - pr.nades)); $('nadebtn').classList.toggle('empty', pr.nades === 0); } }
       if (net.winner && !killcam) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; const wiped = [...net.scores.values()].filter(q => q.team === (won ? 1 - mine : mine)).every(q => q.out);
         bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">${wiped ? (won ? '상대 기체 전멸 · ' : '아군 기체 전멸 · ') : ''}아군 ${net.score[mine]} : ${net.score[1 - mine]} 상대 · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
