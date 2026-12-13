@@ -1,20 +1,22 @@
 import {
   TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
-  BODY_DMG, BTN, EYE_HEIGHT, HEAD_DMG, MAX_HEALTH, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
+  BTN, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
-import { aimDir, eyePos, Input, newState, PState, raycastMap, rayPlayer, stepPlayer } from '../shared/physics';
+import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, newState, PState, raycastMap, rayPlayer, stepPlayer } from '../shared/physics';
 import {
-  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_HIT, EV_KILL,
-  GameEvent, PlayerSnap, quantizeInput,
+  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_HIT, EV_KILL,
+  GameEvent, HIT_HARDEN, PF_FROZEN, PF_HARD, PF_READY, PlayerSnap, quantizeInput,
 } from '../shared/protocol';
 import { BotBrain } from './bot';
 
 export interface SPlayer {
   id: number; name: string; bot: BotBrain | null; team: number;
   state: PState; yaw: number; pitch: number;
-  health: number; alive: boolean; respawn: number;
+  alive: boolean; respawn: number;
+  /** the current hardening came from a headshot (kill feed) */ frozeHead: boolean;
+  /** ticks without any input processed (a stalled/hidden client still hardens and can be freed) */ starve: number;
   kills: number; deaths: number;
   queue: Input[]; lastSeq: number; protect: number; budget: number; fired: boolean;
   send: ((b: ArrayBuffer) => void) | null;
@@ -79,7 +81,7 @@ export class Game {
     if (team === undefined) team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
     const p: SPlayer = {
       id, name, team, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
-      health: MAX_HEALTH, alive: true, respawn: 0, kills: 0, deaths: 0,
+      alive: true, respawn: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
       queue: [], lastSeq: 0, protect: 0, budget: 4, fired: false, send,
     };
     this.spawn(p);
@@ -114,8 +116,8 @@ export class Game {
 
   private spawn(p: SPlayer) {
     if (this.range) {
-      if (p.bot?.dummy) { p.state = newState(p.bot.dummy.ax, 0, p.bot.dummy.az); p.health = MAX_HEALTH; p.alive = true; p.protect = 0; return; }
-      if (!p.bot) { const [x, z] = Game.RANGE_SPOT; p.state = newState(x, 0, z); p.yaw = Math.atan2(x, z); p.health = MAX_HEALTH; p.alive = true; p.protect = 0; return; }
+      if (p.bot?.dummy) { p.state = newState(p.bot.dummy.ax, 0, p.bot.dummy.az); p.alive = true; p.protect = 0; return; }
+      if (!p.bot) { const [x, z] = Game.RANGE_SPOT; p.state = newState(x, 0, z); p.yaw = Math.atan2(x, z); p.alive = true; p.protect = 0; return; }
     }
     // pick spawn farthest from living enemies among a few candidates
     const SP = TEAM_SPAWNS[p.team];
@@ -129,7 +131,7 @@ export class Game {
     this.spawnIdx = (this.spawnIdx + 1) % SP.length;
     p.state = newState(best[0], best[1], best[2]);
     p.yaw = p.team === 0 ? -Math.PI / 2 : Math.PI / 2; // face the enemy side
-    p.health = MAX_HEALTH; p.alive = true; p.protect = SPAWN_PROTECT_TICKS;
+    p.alive = true; p.protect = SPAWN_PROTECT_TICKS;
   }
 
   onMessage(id: number, data: ArrayBuffer | Uint8Array) {
@@ -173,9 +175,13 @@ export class Game {
         p.lastSeq = inp.seq;
         if (!p.alive) continue;
         p.yaw = inp.yaw; p.pitch = Math.max(-1.5, Math.min(1.5, inp.pitch));
+        const wasFrozen = p.state.frozen > 0;
         const fired = stepPlayer(p.state, inp);
+        if (wasFrozen && p.state.frozen === 0) this.pendingEvents.push({ type: EV_BREAK, a: p.id, b: 0, c: 0 });
         if (fired) { p.fired = true; p.protect = 0; this.fire(p, inp); }
       }
+      // a client that stops sending (hidden tab, stall) still hardens on time: no frozen-forever statues
+      if (n === 0 && p.alive && ++p.starve > 30) foamTick(p.state, 0); else if (n) p.starve = 0;
       if (p.protect > 0) p.protect--;
       if (!p.alive && --p.respawn <= 0) this.spawn(p);
     }
@@ -232,24 +238,27 @@ export class Game {
     const v = this.players.get(best.id)!;
     if (v.protect > 0 || this.winner) return;
     if (this.range && !v.bot) return; // you can't be hurt in the range // spawn protection / intermission (ends early when the player fires)
-    const dmg = best.head ? HEAD_DMG : BODY_DMG;
-    v.health = Math.max(0, v.health - dmg);
-    // small push back along the shot (server-authoritative; the victim's client gets it via normal reconciliation)
-    { const h = Math.hypot(d[0], d[2]) || 1, nx = d[0] / h, nz = d[2] / h; const kb = v.state.onGround ? KNOCKBACK : KNOCKBACK * 0.3; const add = Math.max(0, kb - Math.max(0, v.state.vx * nx + v.state.vz * nz)); v.state.vx += nx * add; v.state.vz += nz * add; } // never stacks beyond one push
-    this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: best.head ? 1 : 0 });
-    this.onShot?.(p.id, v.id, best.head, this.tick - vt);
-    if (v.health <= 0) {
+    const res = applyFoamHit(v.state, best.head);
+    if (res === 'explode') { // hit on hardened foam: it detonates
+      this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: best.head ? 1 : 0 });
+      this.onShot?.(p.id, v.id, best.head, this.tick - vt);
       v.alive = false; v.respawn = this.range ? 45 : RESPAWN_TICKS; v.deaths++; p.kills++;
       if (!this.range && ++this.score[p.team] >= SCORE_TO_WIN && !this.winner) { this.winner = p.team + 1; this.roundTimer = ROUND_END_TICKS; }
-      v.state.vx = v.state.vz = 0;
-      this.pendingEvents.push({ type: EV_KILL, a: p.id, b: v.id, c: best.head ? 1 : 0 });
+      v.state.vx = v.state.vz = 0; v.state.foam = v.state.hard = v.state.frozen = v.state.foamT = 0;
+      this.pendingEvents.push({ type: EV_KILL, a: p.id, b: v.id, c: v.frozeHead ? 1 : 0 });
+      return;
     }
+    if (res === 'harden') v.frozeHead = best.head;
+    // small push back along the shot (server-authoritative; the victim's client gets it via normal reconciliation)
+    { const h = Math.hypot(d[0], d[2]) || 1, nx = d[0] / h, nz = d[2] / h; const kb = v.state.onGround ? KNOCKBACK : KNOCKBACK * 0.3; const add = Math.max(0, kb - Math.max(0, v.state.vx * nx + v.state.vz * nz)); v.state.vx += nx * add; v.state.vz += nz * add; } // never stacks beyond one push
+    this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: (best.head ? 1 : 0) | (v.state.foam << 1) | (res === 'harden' ? HIT_HARDEN : 0) });
+    this.onShot?.(p.id, v.id, best.head, this.tick - vt);
   }
 
   private sendSnapshots() {
     const players: PlayerSnap[] = [];
     for (const p of this.players.values()) {
-      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, health: p.health, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths });
+      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths });
     }
     const events = this.pendingEvents.splice(0, 60);
     for (const p of this.players.values()) {
@@ -258,7 +267,7 @@ export class Game {
       const buf = encodeSnapshot({
         score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
-        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, health: p.health, alive: p.alive, respawn: Math.max(0, p.respawn) },
+        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, alive: p.alive, respawn: Math.max(0, p.respawn) },
         players, events,
       });
       this.stats.bytesOut += buf.byteLength; this.stats.snapshotsOut++;
@@ -266,5 +275,7 @@ export class Game {
     }
   }
 }
+
+export function packFoam(s: PState) { return s.foam | (s.hard > 0 ? PF_HARD : 0) | (s.frozen > 0 ? PF_FROZEN : 0) | (breakReady(s) ? PF_READY : 0); }
 
 export { BTN };

@@ -1,5 +1,5 @@
 import {
-  AIR_ACCEL, BODY_TOP, BTN, DT, EYE_HEIGHT, FIRE_INTERVAL_TICKS, FRICTION, GRAVITY, GROUND_ACCEL,
+  AIR_ACCEL, BODY_TOP, BREAK_TICKS, FOAM_MAX, FOAM_DECAY_DELAY, FOAM_DECAY_EVERY, FOAM_SLOW, HARDEN_TICKS, BTN, DT, EYE_HEIGHT, FIRE_INTERVAL_TICKS, FRICTION, GRAVITY, GROUND_ACCEL,
   HEAD_HALF, JUMP_SPEED, MAG_SIZE, RELOAD_TICKS, MOVE_SPEED, PLAYER_HALF_W, PLAYER_HEIGHT,
 } from './constants';
 import { Box, MAP_BOXES } from './map';
@@ -11,16 +11,48 @@ export interface PState {
   fireCd: number;
   ammo: number;
   reload: number; // ticks left in reload, 0 = not reloading
+  // sticky foam (server applies hits; the timers below run here so prediction matches exactly)
+  foam: number;   // stacks 0..FOAM_MAX, each slows movement by FOAM_SLOW
+  hard: number;   // ticks until the foam sets and the player is immobilized (0 = not hardening)
+  frozen: number; // ticks spent immobilized (0 = free). > BREAK_TICKS: jump breaks out
+  foamT: number;  // ticks since the last foam hit (for dissolving)
 }
 export interface Input { seq: number; buttons: number; yaw: number; pitch: number; viewTick: number; }
 
 export function newState(x = 0, y = 0, z = 0): PState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, fireCd: 0, ammo: MAG_SIZE, reload: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, fireCd: 0, ammo: MAG_SIZE, reload: 0, foam: 0, hard: 0, frozen: 0, foamT: 0 };
 }
 export function copyState(s: PState): PState { return { ...s }; }
 export function copyInto(dst: PState, s: PState) {
   dst.x = s.x; dst.y = s.y; dst.z = s.z; dst.vx = s.vx; dst.vy = s.vy; dst.vz = s.vz;
   dst.onGround = s.onGround; dst.fireCd = s.fireCd; dst.ammo = s.ammo; dst.reload = s.reload;
+  dst.foam = s.foam; dst.hard = s.hard; dst.frozen = s.frozen; dst.foamT = s.foamT;
+}
+
+/** Apply one foam hit (server only). Returns what happened: 'explode' when the target was already immobilized. */
+export function applyFoamHit(s: PState, head: boolean): 'stack' | 'harden' | 'explode' | 'none' {
+  if (s.frozen > 0) return 'explode';
+  if (s.hard > 0) return 'none'; // already setting: wait for it to harden, then one more hit
+  s.foamT = 0;
+  s.foam = head ? FOAM_MAX : Math.min(FOAM_MAX, s.foam + 1);
+  if (s.foam >= FOAM_MAX) { s.hard = HARDEN_TICKS; return 'harden'; }
+  return 'stack';
+}
+export function breakReady(s: { frozen: number }) { return s.frozen > BREAK_TICKS; }
+
+/** Foam timers for one tick. Returns true while the player is immobilized (no move, no fire). */
+export function foamTick(s: PState, btn: number): boolean {
+  if (s.frozen > 0) {
+    if (s.frozen > BREAK_TICKS && (btn & BTN.JUMP)) { s.frozen = 0; s.foam = 0; s.foamT = 0; return false; } // break out (this tick's jump launches you)
+    if (s.frozen < 60000) s.frozen++;
+    return true;
+  }
+  if (s.hard > 0) { if (--s.hard === 0) { s.frozen = 1; return true; } return false; }
+  if (s.foam > 0) {
+    if (s.foamT < 60000) s.foamT++;
+    if (s.foamT >= FOAM_DECAY_DELAY && (s.foamT - FOAM_DECAY_DELAY) % FOAM_DECAY_EVERY === 0) { s.foam--; if (s.foam === 0) s.foamT = 0; }
+  }
+  return false;
 }
 
 const EPS = 1e-4;
@@ -48,7 +80,9 @@ function collide(s: PState, axis: 0 | 1 | 2, boxes: Box[]) {
 
 /** One fixed simulation step. Shared by server and client prediction (must be deterministic). */
 export function stepPlayer(s: PState, inp: Input, boxes: Box[] = MAP_BOXES): boolean {
-  const btn = inp.buttons;
+  const locked = foamTick(s, inp.buttons);
+  const btn = locked ? 0 : inp.buttons;
+  const maxSp = MOVE_SPEED * (1 - FOAM_SLOW * s.foam);
   let fx = 0, fz = 0;
   if (btn & BTN.FWD) fz -= 1;
   if (btn & BTN.BACK) fz += 1;
@@ -69,9 +103,9 @@ export function stepPlayer(s: PState, inp: Input, boxes: Box[] = MAP_BOXES): boo
   if (wl > 0) {
     const accel = s.onGround ? GROUND_ACCEL : AIR_ACCEL;
     const cur = s.vx * wx + s.vz * wz;
-    const add = MOVE_SPEED - cur;
+    const add = maxSp - cur;
     if (add > 0) {
-      const a = Math.min(accel * DT * MOVE_SPEED, add);
+      const a = Math.min(accel * DT * maxSp, add);
       s.vx += a * wx; s.vz += a * wz;
     }
   }

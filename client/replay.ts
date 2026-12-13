@@ -14,7 +14,7 @@ export function interpolateAll(sn: Snapshot[], rt: number): RemoteView[] {
     const pb = bm.get(pa.id) ?? pa;
     const ff = pa.alive !== pb.alive || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 3 ? 0 : f;
     out.push({ team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
-      yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: pa.alive, health: pa.health });
+      yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: pa.alive, foam: pa.foam, ft: pa.ft });
   }
   return out;
 }

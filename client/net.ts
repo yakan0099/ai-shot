@@ -10,7 +10,7 @@ export interface Transport {
   close(): void;
 }
 
-export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; health: number; }
+export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; }
 
 function lerpAngle(a: number, b: number, f: number) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * f; }
 
@@ -113,6 +113,7 @@ export class ClientNet {
     const st = this.pred;
     st.x = s.self.x; st.y = s.self.y; st.z = s.self.z; st.vx = s.self.vx; st.vy = s.self.vy; st.vz = s.self.vz;
     st.onGround = s.self.onGround; st.fireCd = s.self.fireCd; st.ammo = s.self.ammo; st.reload = s.self.reload;
+    st.foam = s.self.foam; st.hard = s.self.hard; st.frozen = s.self.frozen; st.foamT = s.self.foamT;
     if (s.self.alive) for (const i of this.pending) stepPlayer(st, i);
     const respawned = s.self.alive && !this.wasAlive;
     const ex = old.x - st.x, ey = old.y - st.y, ez = old.z - st.z;
@@ -160,8 +161,10 @@ export class ClientNet {
     const e = target - this.renderTick;
     if (Math.abs(e) > 10) this.renderTick = target;
     else this.renderTick += e * Math.min(1, frameMs / 400); // gentle time-scaling, no visible jumps
-    // decay visual correction (~70ms time constant)
-    const k = Math.exp(-frameMs / 70);
+    // decay visual correction: ~70ms for small errors; bigger ones (a foam hit slowing you at high ping) glide out
+    // over up to ~150ms so they read as a stagger instead of a snap
+    const mag = Math.hypot(this.smoothX, this.smoothY, this.smoothZ);
+    const k = Math.exp(-frameMs / (70 + Math.min(80, mag * 400)));
     this.smoothX *= k; this.smoothY *= k; this.smoothZ *= k;
     this.stats.frames++;
     const newest = this.snaps.length ? this.snaps[this.snaps.length - 1].tick : 0;
@@ -199,7 +202,7 @@ export class ClientNet {
       const src = pa;
       out.push({
         team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
-        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, health: src.health,
+        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft,
       });
     }
     // remote fire effects when the render clock passes a snapshot with fired flag

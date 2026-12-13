@@ -1,0 +1,26 @@
+// Close-up screenshots of the robot and the foam states (camera override on top of the real game).
+import { chromium } from 'playwright-core';
+const out = process.argv[2] || '/tmp';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+const errs = []; p.on('pageerror', e => errs.push(String(e)));
+await p.addInitScript(() => localStorage.setItem('aishot.settings', JSON.stringify({ assist: false, stats: false })));
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow');
+await p.click('#rangebtn'); await p.waitForTimeout(2000);
+await p.evaluate(() => { document.getElementById('rangehud').style.display = 'none'; const r = window.__aishot.r; const orig = r.render.bind(r);
+  r.render = (ms, eye, yaw, pitch, alive) => { const c = window.__cam; if (!c) return orig(ms, eye, yaw, pitch, alive); const a = window.__aishot; const q = a.net.remotes().find(t => t.id === c.id) || c.last; if (!q) return orig(ms, eye, yaw, pitch, alive); c.last = q;
+    const ang = q.yaw + c.ang, e = { x: q.x - Math.sin(ang) * c.d, y: q.y + c.h, z: q.z - Math.cos(ang) * c.d }; const lx = q.x - e.x, ly = q.y + 1.0 - e.y, lz = q.z - e.z; return orig(ms, e, Math.atan2(-lx, -lz), Math.atan2(ly, Math.hypot(lx, lz)), false); }; });
+const aim = (head) => p.evaluate((head) => { const a = window.__aishot, me = a.net.pred; const t = a.net.remotes().filter(r => r.alive).sort((x, y) => Math.hypot(x.x - me.x, x.z - me.z) - Math.hypot(y.x - me.x, y.z - me.z))[0];
+  const dx = t.x - me.x, dz = t.z - me.z; a.input.yaw = Math.atan2(-dx, -dz); a.input.pitch = Math.atan2(t.y + (head ? 1.63 : 1.05) - me.y - 1.6, Math.hypot(dx, dz)); return t.id; }, head);
+const shot = async (head = false) => { await aim(head); await p.evaluate(() => { window.__aishot.input.mouseFire = true; }); await p.waitForTimeout(30); await p.evaluate(() => { window.__aishot.input.mouseFire = false; }); await p.waitForTimeout(170); };
+const id = await aim(false);
+const cam = (ang, d = 2.6, h = 1.3) => p.evaluate(([id, ang, d, h]) => { window.__cam = { id, ang, d, h }; }, [id, ang, d, h]);
+await cam(0); await p.waitForTimeout(400); await p.screenshot({ path: `${out}/robot-front.png` });
+await cam(Math.PI / 2); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/robot-side.png` });
+await cam(Math.PI); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/robot-back.png` });
+await cam(0.5);
+await shot(); await shot(); await shot(); await p.waitForTimeout(100); await p.screenshot({ path: `${out}/pv-3stacks.png` });
+await shot(); await shot(); await p.waitForTimeout(450); await p.screenshot({ path: `${out}/pv-hardening.png` });
+await p.waitForTimeout(900); await p.screenshot({ path: `${out}/pv-frozen.png` });
+await shot(); await p.waitForTimeout(70); await p.screenshot({ path: `${out}/pv-explode.png` }); await p.waitForTimeout(350); await p.screenshot({ path: `${out}/pv-explode2.png` });
+console.log({ errs }); await b.close();

@@ -1,0 +1,61 @@
+// End-to-end check of the foam combat in the real client (practice worker): range targets + own freeze/break-out.
+import { chromium, devices } from 'playwright-core';
+const out = process.argv[2] || '/tmp';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+await p.addInitScript(() => { if (!localStorage.getItem('aishot.settings')) localStorage.setItem('aishot.settings', JSON.stringify({ assist: false })); });
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow');
+await p.click('#rangebtn'); await p.waitForTimeout(2000);
+await p.evaluate(() => { const a = window.__aishot; window.__ev = []; const o = a.net.onEvent; a.net.onEvent = (e) => { window.__ev.push([e.type, e.c]); o(e); }; });
+const aim = (head) => p.evaluate((head) => { const a = window.__aishot, me = a.net.pred; const ts = a.net.remotes().filter(r => r.alive).sort((x, y) => Math.hypot(x.x - me.x, x.z - me.z) - Math.hypot(y.x - me.x, y.z - me.z)); const t = ts[0];
+  const dx = t.x - me.x, dz = t.z - me.z; a.input.yaw = Math.atan2(-dx, -dz); a.input.pitch = Math.atan2(t.y + (head ? 1.63 : 1.05) - me.y - 1.6, Math.hypot(dx, dz)); return t.id; }, head);
+const shot = async (head = false) => { await aim(head); await p.evaluate(() => { window.__aishot.input.mouseFire = true; }); await p.waitForTimeout(40); await p.evaluate(() => { window.__aishot.input.mouseFire = false; }); await p.waitForTimeout(160); };
+const target = await aim(false);
+const st = () => p.evaluate((id) => { const a = window.__aishot; const q = a.net.remotes().find(r => r.id === id); return q ? { foam: q.foam, ft: q.ft, alive: q.alive } : null; }, target);
+await shot(); await shot(); await p.waitForTimeout(200);
+console.log('after 2 hits', JSON.stringify(await st())); await p.screenshot({ path: `${out}/foam-2hits.png` });
+await shot(); await shot(); await shot(); await p.waitForTimeout(150);
+console.log('after 5 hits', JSON.stringify(await st())); await p.screenshot({ path: `${out}/foam-hardening.png` });
+await shot(); console.log('extra hit while setting', JSON.stringify(await st()));
+await p.waitForTimeout(1100); await aim(false);
+console.log('after 1s', JSON.stringify(await st()), 'cross', await p.evaluate(() => document.getElementById('cross').className)); await p.screenshot({ path: `${out}/foam-frozen.png` });
+await shot(); await p.waitForTimeout(60); await p.screenshot({ path: `${out}/foam-explode-a.png` }); await p.waitForTimeout(250); await p.screenshot({ path: `${out}/foam-explode-b.png` });
+console.log('after detonation', JSON.stringify(await st()), 'feed', await p.evaluate(() => document.getElementById('feed').innerText));
+// headshot = instant hardening
+await p.waitForTimeout(1500);
+const t2 = await aim(true); await shot(true); await p.waitForTimeout(120);
+console.log('headshot', JSON.stringify(await p.evaluate((id) => window.__aishot.net.remotes().find(r => r.id === id)?.foam, t2)), 'skull', await p.evaluate(() => document.getElementById('skull').className));
+await p.screenshot({ path: `${out}/foam-headshot.png` });
+// dummies break out by themselves after 5s
+await p.waitForTimeout(1000 + 5600);
+console.log('dummy after 6.6s', JSON.stringify(await p.evaluate((id) => window.__aishot.net.remotes().find(r => r.id === id)?.foam, t2)));
+console.log('events', JSON.stringify(await p.evaluate(() => window.__ev)));
+// own freeze: test hook foams me (the range player is otherwise invincible)
+for (let i = 0; i < 2; i++) { await p.evaluate(() => window.__aishot.local.foamMe(false)); }
+await p.waitForTimeout(250);
+console.log('me 2 stacks', await p.evaluate(() => ({ foam: window.__aishot.net.pred.foam, spd: document.getElementById('fspdv').textContent, wet: document.getElementById('foamwet').style.opacity })));
+await p.keyboard.down('KeyW'); await p.waitForTimeout(600);
+console.log('my speed with 2 stacks', await p.evaluate(() => Math.hypot(window.__aishot.net.pred.vx, window.__aishot.net.pred.vz).toFixed(2))); await p.keyboard.up('KeyW');
+await p.screenshot({ path: `${out}/me-2stacks.png` });
+await p.evaluate(() => window.__aishot.local.foamMe(true)); await p.waitForTimeout(500);
+await p.screenshot({ path: `${out}/me-hardening.png` });
+await p.waitForTimeout(800);
+console.log('me frozen', await p.evaluate(() => ({ frozen: window.__aishot.net.pred.frozen, ring: document.getElementById('freeze').className, box: document.getElementById('foambox').className })));
+await p.keyboard.down('KeyW'); await p.waitForTimeout(400); await p.keyboard.up('KeyW');
+console.log('moved while frozen?', await p.evaluate(() => Math.hypot(window.__aishot.net.pred.vx, window.__aishot.net.pred.vz).toFixed(3)));
+await p.screenshot({ path: `${out}/me-frozen.png` });
+await p.keyboard.press('Space'); await p.waitForTimeout(100);
+console.log('space before 5s', await p.evaluate(() => window.__aishot.net.pred.frozen > 0));
+await p.waitForTimeout(5000);
+console.log('ready', await p.evaluate(() => ({ ring: document.getElementById('freeze').className, key: document.getElementById('fkeyb').textContent })));
+await p.screenshot({ path: `${out}/me-ready.png` });
+const tPress = await p.evaluate(() => performance.now());
+await p.keyboard.down('Space');
+const dt = await p.evaluate(async (t0) => { while (window.__aishot.net.pred.frozen > 0) await new Promise(r => requestAnimationFrame(r)); return performance.now() - t0; }, tPress);
+await p.keyboard.up('Space');
+console.log('break-out shown after', dt.toFixed(0), 'ms (predicted locally)');
+await p.waitForTimeout(80); await p.screenshot({ path: `${out}/me-break.png` });
+await p.waitForTimeout(600);
+console.log('server agrees', await p.evaluate(() => ({ frozen: window.__aishot.net.self.frozen, foam: window.__aishot.net.self.foam })), 'corr', await p.evaluate(() => window.__aishot.net.stats.corrections));
+console.log({ errs }); await b.close();

@@ -1,6 +1,7 @@
 // Practice-mode game server running in its own thread so rendering hitches never delay the simulation.
 import { TICK_MS } from '../shared/constants';
 import { Game } from '../server/game';
+import { applyFoamHit } from '../shared/physics';
 import { LinkSim, LinkParams } from './linksim';
 
 const now = () => performance.now();
@@ -34,4 +35,5 @@ self.onmessage = (ev: MessageEvent) => {
   else if (m.t === 'pause') paused = !!m.on;
   else if (m.t === 'params') { up.params = m.params; down.params = m.params; }
   else if (m.t === 'score' && game) game.score = m.score; // test hook
+  else if (m.t === 'foamme' && game) { const p = game.players.get(pid); if (p) applyFoamHit(p.state, !!m.head); } // test hook
 };

@@ -44,17 +44,61 @@ function tone(dest: AudioNode, t: number, f0: number, f1: number, dur: number, v
   o.connect(g).connect(dest); o.start(t); o.stop(t + dur + 0.02);
 }
 
-/** Gunshot. dist in meters (0 = own gun), pan -1..1 */
+/** Foam launcher shot: pneumatic punch + gas hiss (no gunpowder crack). dist in meters (0 = own gun), pan -1..1 */
 export function sfxShot(dist = 0, pan = 0) {
   if (!ctx) return; const t = ctx.currentTime;
   const near = Math.max(0, 1 - dist / 60), vol = dist === 0 ? 1 : 0.15 + 0.55 * near;
   const o = out(pan * 0.8);
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200 + 9000 * near * near; lp.connect(o);
-  noise(lp, t, 0.05, 0.9 * vol, 'highpass', 1800);           // crack
-  noise(lp, t, 0.22, 0.7 * vol, 'bandpass', 700, 0.8);       // body
-  tone(lp, t, 150, 45, 0.16, 0.9 * vol);                     // thump
-  noise(lp, t + 0.03, 0.5, 0.12 * vol, 'lowpass', 900);      // tail / echo
-  if (dist === 0) tone(o, t + 0.02, 5200, 4800, 0.03, 0.05, 'square'); // mechanism
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1000 + 8000 * near * near; lp.connect(o);
+  noise(lp, t, 0.035, 0.75 * vol, 'bandpass', 2600, 1.2);    // valve snap
+  tone(lp, t, 190, 55, 0.13, 1.0 * vol);                     // pneumatic thump
+  noise(lp, t + 0.01, 0.2, 0.45 * vol, 'highpass', 3800);    // gas hiss
+  tone(lp, t, 520, 260, 0.06, 0.18 * vol, 'triangle');       // capsule "thoonk"
+  noise(lp, t + 0.03, 0.35, 0.08 * vol, 'lowpass', 800);     // tail
+  if (dist === 0) tone(o, t + 0.02, 4200, 3900, 0.03, 0.04, 'square'); // mechanism
+}
+/** foam splat on a robot. stacks 1..5: the confirm note climbs with every stack so you can hear the count */
+export function sfxFoamHit(stacks: number, head: boolean, pan = 0, vol = 1) {
+  if (!ctx) return; const t = ctx.currentTime; const o = out(pan);
+  noise(o, t, 0.07, 0.5 * vol, 'bandpass', 900, 1.4); tone(o, t, 260, 90, 0.08, 0.4 * vol); // wet splat
+  const f = [520, 620, 740, 880, 1050][Math.max(0, Math.min(4, stacks - 1))];
+  tone(o, t + 0.01, f, f * 1.5, 0.1, 0.22 * vol, 'triangle');      // swelling "bloop"
+  if (head) { tone(o, t, 1900, 1800, 0.14, 0.3 * vol, 'triangle'); tone(o, t + 0.05, 2700, 2600, 0.2, 0.22 * vol, 'sine'); }
+}
+/** foam setting: crackle and a rising creak over ~1s (positioned) */
+export function sfxHarden(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan); const v = dist === 0 ? 1 : Math.max(0.12, 1 - dist / 40);
+  tone(o, t, 140, 420, 0.95, 0.16 * v, 'sawtooth');
+  for (let i = 0; i < 14; i++) noise(o, t + i * 0.065 + Math.random() * 0.03, 0.03, (0.18 + i * 0.02) * v, 'highpass', 2500 + Math.random() * 3000);
+  tone(o, t + 0.98, 90, 60, 0.18, 0.5 * v); noise(o, t + 0.98, 0.12, 0.4 * v, 'lowpass', 600); // set: heavy clunk
+}
+/** I can break out now: bright ping */
+export function sfxBreakReady() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 1320, 1320, 0.18, 0.2, 'triangle'); tone(o, t + 0.1, 1760, 1760, 0.3, 0.18, 'triangle'); }
+/** breaking out of set foam: crunchy shatter (positioned) */
+export function sfxBreak(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan); const v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 40);
+  noise(o, t, 0.08, 0.8 * v, 'highpass', 2000); noise(o, t, 0.3, 0.5 * v, 'bandpass', 900, 0.8);
+  for (let i = 0; i < 6; i++) noise(o, t + 0.05 + i * 0.04 + Math.random() * 0.03, 0.04, 0.3 * v, 'bandpass', 1500 + Math.random() * 3000, 3);
+  tone(o, t, 160, 70, 0.15, 0.5 * v);
+}
+/** hardened robot detonates (positioned). confirm = I did it: add a bright confirm chime */
+export function sfxExplode(dist = 0, pan = 0, confirm = false) {
+  if (!ctx) return; const t = ctx.currentTime + Math.min(0.15, dist / 340), o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.15, 1 - dist / 70);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600 + 5000 * v * v; lp.connect(o);
+  noise(lp, t, 0.06, 1.0 * v, 'highpass', 1800);      // crack
+  tone(lp, t, 95, 28, 0.7, 1.0 * v);                   // boom
+  noise(lp, t, 0.9, 0.8 * v, 'lowpass', 500);          // roar
+  noise(lp, t + 0.12, 0.7, 0.25 * v, 'bandpass', 2500, 2); // debris rattle
+  if (confirm) { const c = out(0); tone(c, t + 0.05, 880, 880, 0.1, 0.18, 'triangle'); tone(c, t + 0.13, 1320, 1320, 0.25, 0.18, 'triangle'); }
+}
+/** immobilized: low warning drone pulse (danger: one more hit detonates you) */
+export function sfxLockedPulse() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 70, 55, 0.25, 0.45); tone(o, t, 620, 600, 0.08, 0.05, 'square'); }
+/** my robot destroyed: explosion, then the remote link drops (static + falling tone) */
+export function sfxSignalLost() {
+  if (!ctx) return; sfxExplode(0, 0); const t = ctx.currentTime + 0.25, o = out(0);
+  for (let i = 0; i < 5; i++) noise(o, t + i * 0.11, 0.07 + Math.random() * 0.05, 0.25, 'bandpass', 1800 + Math.random() * 2500, 0.6);
+  noise(o, t + 0.6, 1.0, 0.18, 'highpass', 3000);
+  tone(o, t + 0.1, 900, 120, 1.2, 0.12, 'sine');
 }
 export function sfxHit(head: boolean) {
   if (!ctx) return; const t = ctx.currentTime; const o = out(0);

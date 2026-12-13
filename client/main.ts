@@ -1,8 +1,8 @@
-import { AIM_PAD, BODY_DMG, BTN, EYE_HEIGHT, HEAD_DMG, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
-import { aimDir, raycastMap, rayPlayer } from '../shared/physics';
-let hzKey = -1;
+import { AIM_PAD, BREAK_TICKS, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { aimDir, breakReady, raycastMap, rayPlayer } from '../shared/physics';
+let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-import { EV_HIT, EV_KILL } from '../shared/protocol';
+import { EV_BREAK, EV_HIT, EV_KILL, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
 import type { LinkParams } from './linksim';
 import { InputState } from './input';
@@ -11,7 +11,7 @@ import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
-import { initAudio, sfxEmpty, sfxHit, sfxDeath, sfxHeadshotKill, sfxHurt, sfxKill, sfxReload, sfxShot, sfxStep } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -46,7 +46,7 @@ function localTransport(params: LinkParams, name: string, range = false) {
   const t: Transport = { send: (b) => w.postMessage({ t: 'up', b }, [b]), onMessage: null, close() { w.terminate(); } };
   w.onmessage = (e) => t.onMessage?.(e.data as ArrayBuffer);
   w.postMessage({ t: 'init', params, name, range });
-  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }) };
+  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }), foamMe: (head: boolean) => w.postMessage({ t: 'foamme', head }) };
 }
 
 function wsTransport(url: string, timeoutMs = 4000): Promise<Transport> {
@@ -158,37 +158,49 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     const k = $('killnote'); k.textContent = text; k.className = 'show ' + cls; void k.offsetWidth;
     clearTimeout((k as any)._t); (k as any)._t = setTimeout(() => (k.className = ''), 1400);
   };
-  const SKULL_SVG = $('skull').querySelector('svg')!.outerHTML;
-  const skulls: { el: HTMLElement; id: number; t: number }[] = [];
-  /** headshot kill: big skull + "HEADSHOT!" in the middle, a skull over the victim's head, and the voice line */
-  const headshotFx = (victim: number) => {
+  /** headshot = instant hardening: big icon + "HEADSHOT!" in the middle and the voice line */
+  const headshotFx = () => {
     const k = $('skull'); k.className = ''; void k.offsetWidth; k.className = 'show';
-    const el = document.createElement('div'); el.className = 'skw'; el.innerHTML = SKULL_SVG; $('hud').appendChild(el); skulls.push({ el, id: victim, t: 0 });
     sfxHeadshotKill();
   };
+  const hitMark = (cls: string) => { const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = cls; };
+  /** distance and stereo pan of a world point relative to me */
+  const placeOf = (id: number) => {
+    const q = id === net.id ? net.pred : remotesNow.get(id); if (!q || id === net.id) return { dist: 0, pan: 0 };
+    const me = net.pred, dx = q.x - me.x, dz = q.z - me.z;
+    return { dist: Math.hypot(dx, dz), pan: -Math.sin(Math.atan2(-dx, -dz) - input.yaw) };
+  };
+  const tc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'; // my team blue, enemy red
   net.onEvent = (e) => {
     if (e.type === EV_HIT) {
+      const head = !!(e.c & 1), stacks = hitStacks(e.c), harden = !!(e.c & HIT_HARDEN), detonate = stacks === 0;
       if (e.a === net.id) {
-        rs.hits++; if (e.c) rs.heads++; if (range) rangeStats();
-        const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show';
-        sfxHit(!!e.c);
-        dmgNumber(e.b, e.c ? HEAD_DMG : BODY_DMG, !!e.c);
+        rs.hits++; if (head) rs.heads++; if (range) rangeStats();
+        if (!detonate) {
+          hitMark(harden ? 'show lock' : head ? 'show head' : 'show');
+          sfxFoamHit(stacks, head);
+          if (harden && head) headshotFx();
+          if (harden) killNote(head ? `헤드샷 경화 · ${nameOf(e.b)}` : `경화 · ${nameOf(e.b)}`, 'lock');
+        }
       }
-      { const sh = e.a === net.id ? net.pred : remotesNow.get(e.a); r.hitPuff(e.b, !!e.c, sh); }
-      if (e.b === net.id) {
+      { const sh = e.a === net.id ? net.pred : remotesNow.get(e.a); r.hitPuff(e.b, head, sh, stacks, harden); }
+      if (e.b === net.id && !detonate) {
         const v = $('dmg'); v.style.opacity = '0.6'; setTimeout(() => (v.style.opacity = '0'), 180);
-        sfxHurt();
-        hurtBy(e.a, !!e.c);
+        sfxFoamHit(stacks, head, 0, 0.7);
+        hurtBy(e.a, head);
       }
+      if (harden && e.b !== net.id) { const pl = placeOf(e.b); sfxHarden(Math.max(1, pl.dist), pl.pan); }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
-      const tc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'; // my team blue, enemy red
-      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '💀 헤드샷' : '처치'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
+      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
-      if (e.a === net.id) { rs.kills++; if (range) rangeStats(); if (e.c) headshotFx(e.b); else sfxKill(); streak++; if (streak >= 2) setTimeout(() => sfxStreak(streak), 700); killNote(e.c ? `헤드샷 처치 · ${nameOf(e.b)}` : `처치 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 처치!`, 'streak'), 700); }
-      if (e.b === net.id) { streak = 0; if (!killcam) startDeath(); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 ' : ''}당했습니다`; }
+      if (e.b !== net.id) { const pl = placeOf(e.b); sfxExplode(e.a === net.id ? Math.min(pl.dist, 8) : pl.dist, pl.pan, e.a === net.id); }
+      if (e.a === net.id) { rs.kills++; if (range) rangeStats(); streak++; if (streak >= 2) setTimeout(() => sfxStreak(streak), 700); killNote(`💥 폭파 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 폭파!`, 'streak'), 700); }
+      if (e.b === net.id) { streak = 0; if (!killcam) startDeath(); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 굳은 뒤 ' : ''}폭파당했습니다`; }
+    } else if (e.type === EV_BREAK && e.a !== net.id) {
+      const pl = placeOf(e.a); sfxBreak(Math.max(1, pl.dist), pl.pan);
     }
   };
   let streak = 0; let lastScoreKey = '';
@@ -198,7 +210,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const startDeath = () => {
     const p = net.pred; death = { t: 0, x: p.x, y: p.y, z: p.z, yaw: input.yaw };
     canvasEl.classList.add('dying'); document.body.classList.add('dying'); const d = $('dead'); d.classList.remove('go'); void d.offsetWidth; d.classList.add('go');
-    sfxDeath();
+    r.explodeAt(p.x, p.y, p.z); sfxSignalLost();
   };
   const endDeath = () => { death = null; canvasEl.classList.remove('dying'); document.body.classList.remove('dying'); canvasEl.style.setProperty('--gs', '0'); $('dead').classList.remove('go'); };
   // ---- kill-cam of the round-deciding kill ----
@@ -218,10 +230,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         }
       },
       hit: (e) => {
-        { const sh = killcam?.view().find(q => q.id === e.a); r.hitPuff(e.b, !!e.c, sh); }
-        if (killcam && e.a === killcam.killer) { const hm = $('hitmark'); hm.className = ''; void hm.offsetWidth; hm.className = e.c ? 'show head' : 'show'; sfxHit(!!e.c); dmgNumber(e.b, e.c ? HEAD_DMG : BODY_DMG, !!e.c); }
+        const head = !!(e.c & 1), stacks = hitStacks(e.c), harden = !!(e.c & HIT_HARDEN);
+        { const sh = killcam?.view().find(q => q.id === e.a); r.hitPuff(e.b, head, sh, stacks, harden); }
+        if (killcam && e.a === killcam.killer && stacks) { hitMark(harden ? 'show lock' : head ? 'show head' : 'show'); sfxFoamHit(stacks, head); if (harden && head) headshotFx(); if (harden) sfxHarden(4, 0); }
       },
-      finalKill: (e) => { if (e.c) headshotFx(e.b); else sfxKill(); killNote(e.c ? '헤드샷 결정타!' : '결정타!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
+      finalKill: (e) => { sfxExplode(3, 0, true); killNote(e.c ? '헤드샷 경화 · 결정타 폭파!' : '결정타 폭파!', 'streak'); const f = $('kcflash'); f.className = ''; void f.offsetWidth; f.className = 'show'; },
     });
     document.body.classList.add('killcam'); sfxWhoosh();
     $('kc').style.display = 'block';
@@ -231,11 +244,31 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   addEventListener('keydown', (e) => { if (killcam && (e.code === 'Space' || e.code === 'Escape')) endKillcam(); });
   $('kcskip').addEventListener('pointerdown', (e) => { e.stopPropagation(); endKillcam(); });
-  // ---- damage numbers that float up from the victim ----
-  const nums: { el: HTMLElement; id: number; t: number; dx: number }[] = [];
-  const dmgNumber = (id: number, dmg: number, head: boolean) => {
-    const el = document.createElement('div'); el.className = 'dnum' + (head ? ' head' : ''); el.textContent = String(dmg);
-    $('hud').appendChild(el); nums.push({ el, id, t: 0, dx: (Math.random() - 0.5) * 30 });
+  // ---- foam state over enemy heads: 5 pips while foamed, a pulsing detonate mark once they are set ----
+  const DET_SVG = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="none" stroke="#ff8a3a" stroke-width="3"/><circle cx="20" cy="20" r="9" fill="#ff8a3a" opacity=".85"/><path d="M20 2v8M20 30v8M2 20h8M30 20h8" stroke="#ff8a3a" stroke-width="3"/><path d="M20 13l2 5 5 .5-4 3 1.5 5-4.5-3-4.5 3 1.5-5-4-3 5-.5z" fill="#fff"/></svg>';
+  const tags = new Map<number, { el: HTMLElement; pips: HTMLElement[]; key: string }>();
+  const updateTags = (list: { id: number; team: number; x: number; y: number; z: number; alive: boolean; foam: number }[]) => {
+    const me = net.pred, eye = [me.x, me.y + EYE_HEIGHT, me.z];
+    const seen = new Set<number>();
+    for (const q of list) {
+      if (q.team === net.myTeam || !q.alive || (!q.foam)) continue;
+      const pos = r.playerPos(q.id); if (!pos) continue;
+      const dx = pos.x - eye[0], dy = pos.y + 1.6 - eye[1], dz = pos.z - eye[2], dist = Math.hypot(dx, dy, dz);
+      if (dist > 70 || raycastMap(eye, [dx / dist, dy / dist, dz / dist], dist) < dist - 0.3) continue; // only what you can see
+      const sp = r.project(pos.x, pos.y + 2.0, pos.z); if (sp.behind) continue;
+      let t = tags.get(q.id);
+      if (!t) { const el = document.createElement('div'); el.className = 'ftag'; el.innerHTML = `<div class="ic">${DET_SVG}</div><div class="pp">${'<i></i>'.repeat(FOAM_MAX)}</div>`; $('hud').appendChild(el); t = { el, pips: [...el.querySelectorAll('.pp i')] as HTMLElement[], key: '' }; tags.set(q.id, t); }
+      seen.add(q.id);
+      const key = String(q.foam);
+      if (key !== t.key) {
+        t.key = key; const n = pfStacks(q.foam);
+        t.pips.forEach((p, i) => p.classList.toggle('on', i < n));
+        t.el.className = 'ftag' + (q.foam & PF_HARD ? ' hard' : '') + (q.foam & PF_FROZEN ? ' frozen' : '') + (q.foam & PF_READY ? ' ready' : '');
+      }
+      const sc = Math.max(0.6, Math.min(1.3, 14 / Math.max(1, dist)));
+      t.el.style.display = 'flex'; t.el.style.transform = `translate(${sp.x}px, ${sp.y}px) translate(-50%, -100%) scale(${sc.toFixed(2)})`;
+    }
+    for (const [id, t] of tags) if (!seen.has(id)) t.el.style.display = 'none';
   };
   // ---- directional damage: arcs that keep pointing at the attacker while you turn ----
   type Hurt = { id: number; x: number; z: number; t: number; el: HTMLElement; head: boolean };
@@ -262,27 +295,74 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       edge += `${edge ? ',' : ''}radial-gradient(circle at ${ex}% ${ey}%, rgba(255,20,10,${0.55 * op}) 0, rgba(255,20,10,0) 45%)`;
     }
     ($('dmgedge') as HTMLElement).style.background = edge;
-    for (let i = nums.length - 1; i >= 0; i--) {
-      const n = nums[i]; n.t += dt;
-      const pos = r.playerPos(n.id);
-      if (!pos || n.t > 700) { n.el.remove(); nums.splice(i, 1); continue; }
-      const sp = r.project(pos.x, pos.y + 1.85, pos.z); // top of the head; the number sits fully above it
-      n.el.style.display = sp.behind ? 'none' : 'block';
-      n.el.style.transform = `translate(${sp.x + n.dx}px, ${sp.y - 16 - n.t * 0.06}px) translate(-50%, -100%) scale(${n.t < 80 ? 1.5 - n.t / 160 : 1})`;
-      n.el.style.opacity = String(n.t < 450 ? 1 : 1 - (n.t - 450) / 250);
+  };
+  // ---- my own foam: gauge, speed, screen-edge foam, hardening/immobilized ring, break-out prompt ----
+  const foamEdge = (wet: boolean) => { // procedural foam crust around the screen edges
+    const c = document.createElement('canvas'); c.width = 640; c.height = 360; const g = c.getContext('2d')!;
+    let seed = wet ? 11 : 29; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const n = wet ? 140 : 260;
+    for (let i = 0; i < n; i++) {
+      const side = rnd(); let x: number, y: number;
+      if (side < 0.3) { x = rnd() * 640; y = rnd() < 0.5 ? rnd() * (wet ? 40 : 90) : 360 - rnd() * (wet ? 40 : 90); }
+      else { x = rnd() < 0.5 ? rnd() * (wet ? 60 : 150) : 640 - rnd() * (wet ? 60 : 150); y = rnd() * 360; }
+      const rad = (wet ? 10 : 16) + rnd() * (wet ? 26 : 38);
+      const gr = g.createRadialGradient(x - rad * 0.3, y - rad * 0.3, rad * 0.1, x, y, rad);
+      if (wet) { gr.addColorStop(0, 'rgba(240,255,190,.95)'); gr.addColorStop(0.6, 'rgba(198,239,58,.9)'); gr.addColorStop(1, 'rgba(120,160,20,0)'); }
+      else { gr.addColorStop(0, 'rgba(255,252,240,1)'); gr.addColorStop(0.7, 'rgba(222,214,192,1)'); gr.addColorStop(1, 'rgba(150,140,120,0)'); }
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
     }
-    for (let i = skulls.length - 1; i >= 0; i--) {
-      const q = skulls[i]; q.t += dt;
-      const pos = r.playerPos(q.id);
-      if (!pos || q.t > 1400) { q.el.remove(); skulls.splice(i, 1); continue; }
-      const sp = r.project(pos.x, pos.y + 1.85, pos.z);
-      q.el.style.display = sp.behind ? 'none' : 'block';
-      const sc = q.t < 120 ? 1.8 - q.t / 150 : 1;
-      q.el.style.transform = `translate(${sp.x}px, ${sp.y - 58 - q.t * 0.03}px) translate(-50%, -100%) scale(${sc})`;
-      q.el.style.opacity = String(q.t < 1000 ? 1 : 1 - (q.t - 1000) / 400);
+    if (!wet) { // cracks
+      g.strokeStyle = 'rgba(90,80,64,.55)'; g.lineWidth = 1.5;
+      for (let i = 0; i < 26; i++) { let x = rnd() < 0.5 ? rnd() * 120 : 640 - rnd() * 120, y = rnd() * 360; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 40; y += (rnd() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
     }
-    const hp = net.self?.health ?? 100;
-    ($('lowhp') as HTMLElement).style.opacity = net.self?.alive !== false && hp <= 30 ? String(0.35 + 0.25 * Math.sin(performance.now() / 180)) : '0';
+    return `url(${c.toDataURL()})`;
+  };
+  $('foamwet').style.backgroundImage = foamEdge(true); $('foamhard').style.backgroundImage = foamEdge(false);
+  $('fkeyb').textContent = input.isTouch ? '점프' : 'SPACE';
+  const pipEls = [...document.querySelectorAll('#fpips i')] as HTMLElement[];
+  const prevF = { foam: 0, hard: 0, frozen: 0, ready: false, key: '' };
+  const selfFoamHud = (dt: number) => {
+    void dt;
+    const st = net.pred, live = alive0() && !killcam;
+    const foam = live ? st.foam : 0, hard = live ? st.hard : 0, frozen = live ? st.frozen : 0, ready = live && breakReady(st);
+    // transitions (prediction: break-out shows the instant you press jump)
+    if (live) {
+      if (foam > prevF.foam) for (let i = prevF.foam; i < foam; i++) { const el = pipEls[i]; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+      if (hard > 0 && prevF.hard === 0 && !prevF.frozen) sfxHarden(0, 0);
+      if (frozen > 0 && !prevF.frozen) { const f = $('foamflash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+      if (ready && !prevF.ready) sfxBreakReady();
+      if (prevF.frozen > 0 && frozen === 0) { sfxBreak(0, 0); const h = $('foamhard'); h.classList.remove('burst', 'ready'); void h.offsetWidth; h.classList.add('burst'); const f = $('foamflash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+    }
+    const broke = prevF.frozen > 0 && frozen === 0 && live;
+    prevF.foam = foam; prevF.hard = hard; prevF.frozen = frozen; prevF.ready = ready;
+    const set = frozen ? 1 : hard ? 1 - hard / HARDEN_TICKS : 0;
+    r.selfFoam.stacks = foam; r.selfFoam.set = set; r.selfFoam.frozen = frozen > 0;
+    const key = `${foam}|${hard > 0}|${frozen > 0}|${ready}`;
+    if (key !== prevF.key) {
+      prevF.key = key;
+      pipEls.forEach((p, i) => p.classList.toggle('on', i < foam));
+      $('foambox').className = frozen ? 'frozen' : hard ? 'hard' : '';
+      const spd = frozen ? 0 : Math.round(100 - 10 * foam);
+      $('fspdv').textContent = String(spd); $('fspd').className = frozen ? 'stop' : foam ? 'slow' : '';
+      $('freeze').className = frozen ? (ready ? 'ready' : '') : 'hardening';
+      document.body.classList.toggle('frozenready', ready);
+      $('foamhard').classList.toggle('ready', ready);
+    }
+    $('foamwet').style.opacity = String(frozen || hard ? 0 : Math.min(0.75, foam * 0.15));
+    const fh = $('foamhard');
+    if (!broke && !fh.classList.contains('burst')) fh.style.opacity = String(frozen ? 1 : hard ? set * 0.9 : 0);
+    if (fh.classList.contains('burst') && (frozen || hard)) fh.classList.remove('burst');
+    if (fh.classList.contains('burst') && fh.getAnimations().length === 0) { fh.classList.remove('burst'); fh.style.opacity = '0'; }
+    // centre ring: fills while the foam sets (1s), then fills again over the 5s you must hold out; full + key prompt = break out now
+    const fr = $('freeze');
+    if (hard || frozen) {
+      fr.style.display = 'block';
+      const sub = Math.max(0, acc) / TICK_MS;
+      const k = hard ? 1 - (hard - sub) / HARDEN_TICKS : ready ? 1 : Math.min(1, (frozen + sub) / BREAK_TICKS);
+      ($('frfg') as unknown as SVGElement).style.strokeDashoffset = String(439.8 * (1 - Math.max(0, Math.min(1, k))));
+      $('ficon').textContent = hard ? '🔒' : ready ? '' : ((BREAK_TICKS - frozen) * TICK_MS / 1000).toFixed(1);
+    } else fr.style.display = 'none';
+    ($('lowhp') as HTMLElement).style.opacity = frozen && !ready ? String(0.22 + 0.14 * Math.sin(performance.now() / 150)) : '0';
   };
   let remotesNow = new Map<number, any>();
   net.onRemoteFire = (id) => {
@@ -344,7 +424,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   /** Click-to-shot latency: on a fresh trigger press, run the next tick right away instead of waiting for the
    *  next frame/tick boundary. The tick is borrowed from the future (acc goes negative), so the input rate stays 60/s. */
   input.onFirePress = () => {
-    if (paused || killcam || !alive0() || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
+    if (paused || killcam || !alive0() || net.pred.frozen > 0 || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
     acc -= TICK_MS; doTick();
   };
   const frame = () => {
@@ -360,7 +440,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     // fire-held aim assist (tracks the enemy nearest the crosshair)
     remoteSteps(remotes);
     if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
-    hbT -= dt; if (alive0() && (net.self?.health ?? 100) <= 30 && hbT <= 0 && !killcam) { sfxHeartbeat(); hbT = 900; }
+    hbT -= dt; if (alive0() && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
     if (settings.assist && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
       const sp = net.selfRenderPos(Math.max(0, acc) / TICK_MS);
       const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
@@ -408,7 +488,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         const T = death.t / 1000;
         const slow = T < 1.3 ? 0.3 : Math.min(1, 0.3 + (T - 1.3) * 1.2); // slow motion, then back to normal
         const gs = Math.min(1, T / 0.45); canvasEl.style.setProperty('--gs', gs.toFixed(3));
-        const self = { id: net.id, team: net.myTeam, x: death.x, y: death.y, z: death.z, yaw: death.yaw, pitch: 0, alive: false, health: 0 };
+        const self = { id: net.id, team: net.myTeam, x: death.x, y: death.y, z: death.z, yaw: death.yaw, pitch: 0, alive: false, foam: 0, ft: 0 };
         r.updatePlayers([...remotes, self], net.myTeam, dt * slow);
         updateHurt(dt * slow);
         // camera leaves the body: rises and pulls back while slowly circling it
@@ -427,6 +507,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       } else {
         r.updatePlayers(remotes, net.myTeam, dt);
         updateHurt(dt);
+        updateTags(remotes);
         r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
       }
 
@@ -437,8 +518,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (killcam || !alive0()) hz.style.display = 'none';
       else {
         const p = net.pred, o = [p.x, p.y + EYE_HEIGHT, p.z], d = aimDir(input.yaw, input.pitch);
-        let t = raycastMap(o, d, WEAPON_RANGE);
-        for (const q of remotes) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD); if (h && h.t < t) t = h.t; }
+        let t = raycastMap(o, d, WEAPON_RANGE); let aimed: (typeof remotes)[number] | null = null;
+        for (const q of remotes) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD); if (h && h.t < t) { t = h.t; aimed = q; } }
+        // aiming at a set (immobilized) enemy: crosshair turns into a pulsing orange detonate mark; still-setting foam: pale (wait)
+        const cs = aimed && (aimed.foam & PF_FROZEN) ? 'det' : aimed && (aimed.foam & PF_HARD) ? 'hold' : '';
+        if (cs !== crossState) { crossState = cs; $('cross').className = cs; }
         const rad = AIM_PAD / (Math.max(0.5, t) * Math.tan(r.camera.fov * Math.PI / 360)) * (innerHeight / 2);
         const size = Math.max(4, rad * 2);
         const key = Math.round(size * 2);
@@ -446,6 +530,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         hz.style.display = '';
       }
     }
+    selfFoamHud(dt);
     // reload indicator around the crosshair (every frame so the ring moves smoothly)
     {
       const rl = killcam ? 0 : net.pred.reload;
@@ -484,13 +569,10 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     if (hudT > 100) {
       hudT = 0;
       const s = net.self;
-      $('hp').textContent = s ? String(s.health) : '-';
       const pr = net.pred;
       $('ammo').innerHTML = pr.reload > 0 ? `<small>재장전</small>` : `${pr.ammo}<small> / ${MAG_SIZE}</small>`;
       ($('ammo') as HTMLElement).className = pr.ammo <= 5 && pr.reload === 0 ? 'low' : '';
       ($('reloadbar') as HTMLElement).style.width = pr.reload > 0 ? `${100 * (1 - pr.reload / RELOAD_TICKS)}%` : '0';
-      ($('hpbar') as HTMLElement).style.background = s && s.health <= 30 ? '#ff453a' : '#4cd964';
-      ($('hpbar') as HTMLElement).style.width = (s ? s.health : 100) + '%';
       const sc = net.scores.get(net.id);
       $('kd').textContent = sc ? `${sc.kills} 킬 / ${sc.deaths} 데스` : '';
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';

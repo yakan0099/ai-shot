@@ -1,6 +1,6 @@
 import { BTN, EYE_HEIGHT } from '../shared/constants';
 import { MAP_HALF } from '../shared/map';
-import { Input, raycastMap } from '../shared/physics';
+import { breakReady, Input, raycastMap } from '../shared/physics';
 import type { Game, SPlayer } from './game';
 
 function angDiff(a: number, b: number) { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
@@ -8,11 +8,19 @@ function angDiff(a: number, b: number) { let d = a - b; while (d > Math.PI) d -=
 export class BotBrain {
   seq = 0; target = -1; reaction = 0; strafe = 1; strafeT = 0; wx = 0; wz = 0; wanderT = 0; stuckT = 0;
   wobble = Math.random() * 100; skill = 0.4 + Math.random() * 0.4; burst = 0; pause = 0;
-  lastX = 0; lastZ = 0;
+  lastX = 0; lastZ = 0; breakDelay = -1;
   /** shooting-range target: never shoots; faces the player; optionally strafes around its anchor */
   dummy: { ax: number; az: number; strafe: boolean } | null = null;
 
+  /** hardened in foam: wait it out, then break free with jump after a short human-like delay */
+  private freeze(g: Game, p: SPlayer): Input {
+    let buttons = 0;
+    if (breakReady(p.state)) { if (this.breakDelay < 0) this.breakDelay = 4 + Math.floor(Math.random() * 18); if (this.breakDelay-- <= 0) { buttons = BTN.JUMP; this.breakDelay = -1; } }
+    return { seq: ++this.seq, buttons, yaw: p.yaw, pitch: p.pitch, viewTick: g.tick - 1 };
+  }
+
   private thinkDummy(g: Game, p: SPlayer): Input {
+    if (p.alive && p.state.frozen > 0) return this.freeze(g, p);
     const s = p.state; let buttons = 0; let yaw = p.yaw;
     const me = [...g.players.values()].find(o => !o.bot);
     if (me) yaw = Math.atan2(-(me.state.x - s.x), -(me.state.z - s.z));
@@ -41,12 +49,14 @@ export class BotBrain {
     const s = p.state;
     let yaw = p.yaw, pitch = p.pitch;
     if (!p.alive) { this.target = -1; return { seq: ++this.seq, buttons: 0, yaw, pitch, viewTick: g.tick - 1 }; }
+    if (s.frozen > 0) return this.freeze(g, p);
 
     if (g.tick % 8 === p.id % 8) {
       let best = -1, bd = 1e9;
       for (const o of g.players.values()) {
         if (o === p || !o.alive || o.team === p.team) continue;
-        const d = Math.hypot(o.state.x - s.x, o.state.z - s.z);
+        // finish off hardened enemies first (one hit detonates them); skip ones whose foam is still setting
+        const d = Math.hypot(o.state.x - s.x, o.state.z - s.z) * (o.state.frozen > 0 ? 0.35 : o.state.hard > 0 ? 2.5 : 1);
         if (d < bd && this.visible(g, p, o)) { bd = d; best = o.id; }
       }
       if (best !== this.target) { this.target = best; this.reaction = Math.round(20 + Math.random() * 20 / this.skill); }
@@ -63,7 +73,8 @@ export class BotBrain {
       yaw += Math.max(-turn, Math.min(turn, dyaw));
       pitch += Math.max(-turn, Math.min(turn, wantPitch - pitch));
       if (this.reaction > 0) this.reaction--;
-      else if (this.pause > 0) this.pause--;
+      else if (t.state.hard > 0) { /* foam is setting: hold aim, shots would be wasted */ }
+      else if (this.pause > 0 && t.state.frozen === 0) this.pause--;
       else if (Math.abs(dyaw) < 0.06) {
         buttons |= BTN.FIRE;
         if (p.state.fireCd === 0 && ++this.burst >= 3 + Math.floor(Math.random() * 3)) { this.burst = 0; this.pause = 18 + Math.floor(Math.random() * 25); }

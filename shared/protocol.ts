@@ -2,7 +2,13 @@ import { Input } from './physics';
 
 export const C_INPUT = 1, C_PING = 2, C_HELLO = 3;
 export const S_WELCOME = 10, S_SNAP = 11, S_PONG = 12, S_ROSTER = 13;
-export const EV_HIT = 1, EV_KILL = 2;
+/** EV_HIT: a=shooter b=victim c=hit bits (HIT_*). EV_KILL (explosion): a=killer b=victim c=1 if the freeze came from a headshot. EV_BREAK: a=player broke out of hardened foam. */
+export const EV_HIT = 1, EV_KILL = 2, EV_BREAK = 3;
+export const HIT_HEAD = 1, HIT_HARDEN = 16;
+export const hitStacks = (c: number) => (c >> 1) & 7;
+/** packed remote foam byte (PlayerSnap.foam) */
+export const PF_HARD = 8, PF_FROZEN = 16, PF_READY = 32;
+export const pfStacks = (f: number) => f & 7;
 
 export class Writer {
   buf = new ArrayBuffer(256); dv = new DataView(this.buf); o = 0;
@@ -69,8 +75,8 @@ export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
   return null;
 }
 
-export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; health: number; alive: boolean; respawn: number; }
-export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; health: number; alive: boolean; fired: boolean; kills: number; deaths: number; }
+export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; alive: boolean; respawn: number; }
+export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; }
 export interface GameEvent { type: number; a: number; b: number; c: number; }
 export interface Snapshot { score: [number, number]; winner: number; roundTimer: number; tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
 export interface RosterEntry { id: number; bot: boolean; team: number; name: string; }
@@ -81,10 +87,10 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   const m = s.self;
   // self state as f64 for position/velocity so reconciliation is exact
   w.f64(m.x).f64(m.y).f64(m.z).f64(m.vx).f64(m.vy).f64(m.vz);
-  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0)).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.health).u16(m.respawn);
+  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0)).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.foam).u8(m.hard).u16(m.frozen).u16(m.foamT).u16(m.respawn);
   w.u8(s.players.length);
   for (const p of s.players) {
-    w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.health)
+    w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.foam).u8(p.ft)
       .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0) | (p.team ? 4 : 0)).u16(p.kills).u16(p.deaths);
   }
   w.u8(s.events.length);
@@ -117,12 +123,12 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
   if (t === S_SNAP) {
     const tick = r.u32(), ack = r.u32(); const score: [number, number] = [r.u16(), r.u16()]; const winner = r.u8(), roundTimer = r.u16();
     const x = r.f64(), y = r.f64(), z = r.f64(), vx = r.f64(), vy = r.f64(), vz = r.f64();
-    const fl = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), health = r.u8(), respawn = r.u16();
-    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, ammo, reload, health, respawn };
+    const fl = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), foam = r.u8(), hard = r.u8(), frozen = r.u16(), foamT = r.u16(), respawn = r.u16();
+    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, ammo, reload, foam, hard, frozen, foamT, respawn };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
-      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, h = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16();
-      players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, health: h, alive: !!(f & 1), fired: !!(f & 2), kills, deaths });
+      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16();
+      players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, foam, ft, alive: !!(f & 1), fired: !!(f & 2), kills, deaths });
     }
     const ne = r.u8(); const events: GameEvent[] = [];
     for (let k = 0; k < ne; k++) events.push({ type: r.u8(), a: r.u8(), b: r.u8(), c: r.u8() });

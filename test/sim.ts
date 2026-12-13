@@ -33,7 +33,7 @@ export function runScenario(name: string, link: LinkParams, seconds = 60, seed =
     c.frameMs = [1000 / 60, 1000 / 144, 1000 / 90, 1000 / 120][k];
     c.nextFrame = R() * 10; c.acc = 0; c.buttons = 0; c.changeAt = 0; c.yaw = R() * 6; c.pitch = 0; c.clientHits = 0; c.serverHits = 0;
     c.net.onEvent = (e) => { if (e.type === EV_HIT && e.a === c.net.id) c.serverHits++; };
-    c.net.onCorrection = (i) => { if (process.env.DBGC && i.err > 0.05) console.log('CORR', k, c.role, JSON.stringify({ err: i.err.toFixed(3), ack: i.ack, tick: i.tick, pending: i.pending, alive: i.self.alive, respawn: i.self.respawn, hp: i.self.health, t: i.now.toFixed(0) }), '\n   client@ack', JSON.stringify(i.atAck), '\n   prev', JSON.stringify(i.prevAck), '\n   server', JSON.stringify(i.self)); };
+    c.net.onCorrection = (i) => { if (process.env.DBGC && i.err > 0.05) console.log('CORR', k, c.role, JSON.stringify({ err: i.err.toFixed(3), ack: i.ack, tick: i.tick, pending: i.pending, alive: i.self.alive, respawn: i.self.respawn, foam: i.self.foam, hard: i.self.hard, frozen: i.self.frozen, ft: i.self.foamT, t: i.now.toFixed(0) }), '\n   client@ack', JSON.stringify(i.atAck), '\n   prev', JSON.stringify(i.prevAck), '\n   server', JSON.stringify(i.self)); };
     clients.push(c);
   }
   const dbg = { shots: 0, clampedOld: 0, clampedNew: 0, miss: 0, lagSum: 0, deadTarget: 0, agree: 0, cHitSMiss: 0, cHitSMissDead: 0, cMissSHit: 0 };

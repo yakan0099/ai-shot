@@ -18,9 +18,17 @@ export const GRAVITY = 22;
 export const JUMP_SPEED = 7.2;
 
 export const FIRE_INTERVAL_TICKS = 6; // 600 RPM
-export const BODY_DMG = 25;
-export const HEAD_DMG = 100; // headshot always kills (MAX_HEALTH)
-export const MAX_HEALTH = 100;
+// ---- sticky-foam combat (replaces HP) ----
+/** each foam hit adds one stack; every stack slows movement by FOAM_SLOW */
+export const FOAM_MAX = 5;
+export const FOAM_SLOW = 0.1;
+/** at FOAM_MAX stacks (or one headshot) the foam hardens: immobilized after this many ticks (1s) */
+export const HARDEN_TICKS = 60;
+/** once immobilized, the player can break out with jump after this many ticks (5s); any enemy hit before that = explosion (kill) */
+export const BREAK_TICKS = 300;
+/** foam that has not hardened dissolves: 4s after the last hit, one stack per second */
+export const FOAM_DECAY_DELAY = 240;
+export const FOAM_DECAY_EVERY = 60;
 export const RESPAWN_TICKS = 180; // 3s: room for the death sequence
 export const MAX_REWIND_TICKS = 30; // 500ms
 export const WEAPON_RANGE = 200;

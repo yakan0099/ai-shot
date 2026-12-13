@@ -61,7 +61,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #kcskip{pointer-events:auto;width:auto;margin:0 0 0 18px;padding:8px 14px;font-size:13px;min-height:0;background:rgba(255,255,255,.15);color:#fff}
 #kcslow{position:absolute;right:24px;top:calc(11vh + 14px);font:700 22px Rajdhani,sans-serif;letter-spacing:3px;color:#ffd23f;opacity:0;transition:opacity .2s;text-shadow:0 0 8px #000}
 #kcflash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:11}#kcflash.show{animation:kf .5s ease-out}@keyframes kf{0%{opacity:.7}100%{opacity:0}}
-body.killcam #hpbox,body.killcam #ammobox,body.killcam #dead,body.killcam #stats,body.killcam #touch,body.killcam #fire,body.killcam #jump,body.killcam #reload,body.killcam #scopebtn,body.killcam #boardbtn,body.killcam #feed,body.killcam .arc,body.killcam #dmgedge,body.killcam #lowhp,body.killcam #scope{display:none!important}
+body.killcam #foambox,body.killcam #ammobox,body.killcam #dead,body.killcam #stats,body.killcam #touch,body.killcam #fire,body.killcam #jump,body.killcam #reload,body.killcam #scopebtn,body.killcam #boardbtn,body.killcam #feed,body.killcam .arc,body.killcam #dmgedge,body.killcam #lowhp,body.killcam #scope{display:none!important}
 body.killcam #c{filter:saturate(.75) contrast(1.08)}
 #rl{position:fixed;left:50%;top:50%;width:92px;height:92px;transform:translate(-50%,-50%);pointer-events:none;z-index:6;display:none}
 #rl svg{width:100%;height:100%;transform:rotate(-90deg)}#rl circle{fill:none;stroke-width:7}#rl .bg{stroke:rgba(0,0,0,.45)}#rl .fg{stroke:#ffd23f;stroke-linecap:round;stroke-dasharray:276.5;stroke-dashoffset:276.5;filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
@@ -93,12 +93,13 @@ body.killcam #rl,body.killcam #rldone{display:none!important}
 #feed i{font-style:normal;opacity:.7;font-size:11px;margin:0 3px}@keyframes fi{from{transform:translateX(20px);opacity:0}}
 #skull{position:fixed;left:50%;top:21%;transform:translate(-50%,-50%);pointer-events:none;z-index:8;opacity:0;text-align:center}
 #skull svg{width:96px;height:96px;filter:drop-shadow(0 0 14px rgba(255,40,30,.9)) drop-shadow(0 3px 3px #000)}
+#skull .sub{display:block;font:800 16px "Noto Sans KR",sans-serif;color:#e4ddc8;text-shadow:0 2px 3px #000;letter-spacing:4px}
 #skull b{display:block;font:400 34px "Black Han Sans",sans-serif;color:#ff3b30;letter-spacing:2px;text-shadow:0 0 10px rgba(255,60,40,.8),0 3px 3px #000;margin-top:-4px}
 #skull.show{animation:sk 1.6s cubic-bezier(.2,1.6,.4,1)}
 @keyframes sk{0%{opacity:0;transform:translate(-50%,-50%) scale(2.6) rotate(-12deg)}12%{opacity:1;transform:translate(-50%,-50%) scale(.92) rotate(4deg)}20%{transform:translate(-50%,-50%) scale(1.06) rotate(-2deg)}28%{transform:translate(-50%,-50%) scale(1) rotate(0)}75%{opacity:1}100%{opacity:0;transform:translate(-50%,-62%) scale(.9)}}
 .skw{position:fixed;left:0;top:0;width:44px;height:44px;pointer-events:none;z-index:7;will-change:transform;filter:drop-shadow(0 0 6px rgba(255,40,30,.9))}
 #killnote{position:fixed;left:50%;top:63%;transform:translateX(-50%);font-size:22px;font-weight:800;opacity:0;pointer-events:none;z-index:7;text-shadow:0 2px 6px #000;white-space:nowrap}
-#killnote.show{animation:kn 1.4s ease-out}#killnote.head{color:#ff6b61}#killnote.streak{color:#ffd23f;font-size:28px}
+#killnote.lock{color:#e4ddc8}#killnote.show{animation:kn 1.4s ease-out}#killnote.head{color:#ff6b61}#killnote.streak{color:#ffd23f;font-size:28px}
 @keyframes kn{0%{opacity:0;transform:translateX(-50%) scale(1.5)}10%{opacity:1;transform:translateX(-50%) scale(1)}75%{opacity:1}100%{opacity:0}}
 #dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 30%,rgba(0,0,0,.65) 100%);z-index:8;pointer-events:none}
 #dead .s{font-size:15px;font-weight:400;margin-top:8px;opacity:.85;text-shadow:0 2px 4px #000}
@@ -112,7 +113,7 @@ body.killcam #rl,body.killcam #rldone{display:none!important}
 @keyframes dbig{0%{opacity:0;transform:scale(3);filter:blur(6px)}60%{opacity:1;transform:scale(.94);filter:blur(0)}100%{opacity:1;transform:scale(1)}}
 @keyframes deli{to{opacity:.9}}
 @keyframes dsl{to{width:min(520px,80vw)}}
-body.dying #cross,body.dying #hz,body.dying .arc,body.dying #hitmark,body.dying #scope{display:none!important}
+body.dying #foambox,body.dying #cross,body.dying #hz,body.dying .arc,body.dying #hitmark,body.dying #scope{display:none!important}
 canvas.dying{filter:grayscale(var(--gs,0)) contrast(calc(1 + var(--gs,0) * .2)) brightness(calc(1 - var(--gs,0) * .12))}
 #board{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(10,14,20,.88);padding:14px 20px;border-radius:12px;display:none;z-index:9;min-width:300px}
 #board td,#board th{padding:5px 14px;text-align:left}#board th{font-size:12px;opacity:.6}
@@ -182,6 +183,44 @@ body.touch #rangehud{top:auto;bottom:auto;top:52px;right:8px;width:250px;transfo
 #matching .spin{width:56px;height:56px;margin:0 auto;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:#ffd23f;animation:spin 0.9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #mnote{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:20;background:rgba(10,14,20,.85);border:1px solid #273042;padding:10px 18px;border-radius:10px;font-size:15px;font-weight:700;display:none;pointer-events:none}
+
+/* ---- sticky foam ---- */
+#hitmark.show:before,#hitmark.show:after{background:#d6f56a}#hitmark.head:before,#hitmark.head:after{background:#ffd23f}
+#hitmark.lock:before,#hitmark.lock:after{background:#fff}#hitmark.lock{width:56px;height:56px}#hitmark.lock:before{left:26px;height:56px}#hitmark.lock:after{top:26px;width:56px}
+#dmg{box-shadow:inset 0 0 120px 30px rgba(180,230,40,.75)!important}
+#cross.det i{background:#ff8a3a;box-shadow:0 0 6px #ff6a00}
+#cross.det:after{content:"";position:absolute;left:-17px;top:-17px;width:30px;height:30px;border:2px solid #ff8a3a;border-radius:50%;box-shadow:0 0 10px #ff6a00;animation:detp .5s ease-in-out infinite alternate}
+@keyframes detp{from{transform:scale(.8);opacity:.6}to{transform:scale(1.15);opacity:1}}
+#cross.hold i{background:#e4ddc8}
+#foamwet,#foamhard{position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;background-size:100% 100%;transition:opacity .12s}
+#foamhard{z-index:3;transition:none}#foamhard.ready{animation:fhr .18s linear infinite}
+@keyframes fhr{0%{transform:translate(0,0)}25%{transform:translate(2px,-1px)}50%{transform:translate(-1px,2px)}75%{transform:translate(-2px,-1px)}}
+#foamhard.burst{animation:fhb .45s ease-out forwards}@keyframes fhb{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.35);filter:blur(4px)}}
+#foamflash{position:fixed;inset:0;pointer-events:none;z-index:4;background:#fff;opacity:0}#foamflash.go{animation:ffl .35s ease-out}@keyframes ffl{0%{opacity:.55}100%{opacity:0}}
+#foambox{position:fixed;left:18px;bottom:18px;width:250px;z-index:7;background:linear-gradient(90deg,rgba(0,0,0,.55),rgba(0,0,0,0));padding:8px 12px;border-left:4px solid #c6ef3a;border-radius:4px}
+#fpips{display:flex;gap:5px;align-items:center}
+#fpips i{width:34px;height:14px;border-radius:7px;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);transition:background .1s}
+#fpips i.on{background:#c6ef3a;box-shadow:0 0 8px rgba(198,239,58,.8)}#fpips i.pop{animation:pip .3s ease-out}
+@keyframes pip{0%{transform:scale(1.6)}100%{transform:scale(1)}}
+#foambox.hard #fpips i{background:#e4ddc8;box-shadow:0 0 10px rgba(255,255,255,.7);animation:pipf .12s linear infinite alternate}@keyframes pipf{to{opacity:.55}}
+#foambox.frozen{border-left-color:#ff8a3a}#foambox.frozen #fpips i{background:#ff8a3a;box-shadow:0 0 10px #ff6a00;animation:none}
+#fspd{font:700 22px Rajdhani,"Noto Sans KR",sans-serif;margin-top:4px;display:flex;align-items:center;gap:6px}#fspd b{font-size:30px;line-height:1}#fspd.slow b{color:#d6f56a}#fspd.stop b{color:#ff8a3a}
+#fspd svg{width:22px;height:22px;opacity:.8}
+#freeze{position:fixed;left:50%;top:50%;width:150px;height:150px;transform:translate(-50%,-50%);pointer-events:none;z-index:6;display:none}
+#freeze svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}#freeze circle{fill:none;stroke-width:6}#freeze .bg{stroke:rgba(0,0,0,.45)}#freeze .fg{stroke:#e4ddc8;stroke-dasharray:439.8;filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
+#freeze.hardening .fg{stroke:#d6f56a}
+#fkey{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:4px;opacity:.35;transition:opacity .15s}
+#fkey b{display:block;padding:6px 22px;border-radius:8px;background:#e4ddc8;color:#2a2620;font:800 22px Rajdhani,"Noto Sans KR",sans-serif;letter-spacing:2px;box-shadow:0 4px 0 #8d8676,0 0 18px rgba(255,255,255,.4)}
+#fkey span{font:700 15px "Noto Sans KR",sans-serif;text-shadow:0 0 4px #000,0 1px 2px #000;white-space:nowrap}
+#freeze.ready #fkey{opacity:1;animation:fk .4s ease-in-out infinite alternate}@keyframes fk{from{transform:translateX(-50%) scale(1)}to{transform:translateX(-50%) scale(1.12)}}
+#ficon{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:800 34px Rajdhani,sans-serif;color:#fff;text-shadow:0 0 8px #000}
+body.touch.frozenready #jump{background:rgba(228,221,200,.85);color:#2a2620;box-shadow:0 0 24px #fff;animation:fk2 .4s ease-in-out infinite alternate}@keyframes fk2{to{transform:scale(1.15)}}
+.ftag{position:fixed;left:0;top:0;pointer-events:none;z-index:6;will-change:transform;display:none;flex-direction:column;align-items:center}
+.ftag .pp{display:flex;gap:2px}.ftag .pp i{width:9px;height:5px;border-radius:2px;background:rgba(0,0,0,.45);box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+.ftag .pp i.on{background:#c6ef3a}.ftag.hard .pp i{background:#e4ddc8}
+.ftag .ic{display:none;width:34px;height:34px;margin-bottom:3px}.ftag.frozen .ic{display:block;animation:detp .45s ease-in-out infinite alternate}.ftag.frozen .pp{display:none}
+.ftag.ready .ic{filter:hue-rotate(-20deg) brightness(1.3)}
+body.killcam #foambox,body.killcam #freeze,body.killcam #foamwet,body.killcam #foamhard,body.dying #freeze,body.dying #foamhard,body.dying #foamwet,body.dying .ftag{display:none!important}
 </style>
 </head>
 <body>
@@ -222,10 +261,12 @@ body.touch #rangehud{top:auto;bottom:auto;top:52px;right:8px;width:250px;transfo
 <div id="mnote"></div>
 <div id="hud"><div id="vig"></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hz"></div><div id="hitmark"></div><div id="dmg"></div><div id="scope"><i></i></div><div id="kc"><div class="bar top"><span class="tag">KILL CAM</span><span id="kcteam"></span></div><div class="bar bot"><div id="kcname"></div><button id="kcskip">건너뛰기</button></div><div id="kcslow">◀◀ SLOW</div></div><div id="kcflash"></div><div id="rl"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="bg"/><circle cx="50" cy="50" r="44" class="fg" id="rlfg"/></svg><div id="rltxt"></div></div><div id="rldone">장전 완료</div><div id="dmgedge"></div><div id="lowhp"></div>
-  <div id="stats"></div><div id="feed"></div><div id="killnote"></div><div id="skull"><svg viewBox="0 0 64 64"><path fill="#fff" d="M32 4C17 4 7 14 7 28c0 8 4 13 8 16v8c0 2 2 4 4 4h4v-5h4v5h10v-5h4v5h4c2 0 4-2 4-4v-8c4-3 8-8 8-16C57 14 47 4 32 4z"/><circle cx="21" cy="29" r="7" fill="#c3121b"/><circle cx="43" cy="29" r="7" fill="#c3121b"/><path fill="#c3121b" d="M32 36l-5 8h10z"/></svg><b>HEADSHOT!</b></div>
-  <div id="hpbox"><div id="hp" class="num">100</div><div id="hpbarw"><div id="hpbar"></div></div><div id="kd"></div></div>
+  <div id="stats"></div><div id="feed"></div><div id="killnote"></div><div id="skull"><svg viewBox="0 0 64 64"><circle cx="32" cy="34" r="27" fill="none" stroke="#ffd23f" stroke-width="3"/><path d="M32 3v10M32 55v8M3 34h9M52 34h9" stroke="#ffd23f" stroke-width="3"/><rect x="21" y="18" width="22" height="30" rx="6" fill="#2c3038"/><rect x="25" y="27" width="14" height="4" rx="2" fill="#ff4a3d"/><circle cx="24" cy="22" r="8" fill="#e4ddc8"/><circle cx="38" cy="20" r="9" fill="#e4ddc8"/><circle cx="43" cy="31" r="7" fill="#e4ddc8"/><circle cx="20" cy="36" r="7" fill="#e4ddc8"/><circle cx="31" cy="44" r="8" fill="#e4ddc8"/><circle cx="41" cy="42" r="6" fill="#e4ddc8"/></svg><b>HEADSHOT!</b><small class="sub">즉시 경화</small></div>
+  <div id="foambox"><div id="fpips"><i></i><i></i><i></i><i></i><i></i></div><div id="fspd"><svg viewBox="0 0 24 24"><path fill="#fff" d="M13 4a2 2 0 1 0 0 .01zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6z"/></svg><b id="fspdv" class="num">100</b>%</div><div id="kd"></div></div>
+  <div id="foamwet"></div><div id="foamhard"></div><div id="foamflash"></div>
+  <div id="freeze"><svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="70" class="bg"/><circle cx="80" cy="80" r="70" class="fg" id="frfg"/></svg><div id="ficon"></div><div id="fkey"><b id="fkeyb">SPACE</b><span>깨고 나오기</span></div></div>
   <div id="ammobox"><div id="ammo" class="num">30</div><div id="rbw"><div id="reloadbar"></div></div></div>
-  <div id="dead"><div class="eli">ELIMINATED</div><div class="big">전사</div><div class="slash"></div><div class="s" id="killer"></div><div class="s">리스폰까지 <span id="respawn" class="num"></span>초</div></div>
+  <div id="dead"><div class="eli">SIGNAL LOST</div><div class="big">기체 파괴</div><div class="slash"></div><div class="s" id="killer"></div><div class="s">리스폰까지 <span id="respawn" class="num"></span>초</div></div>
   <div id="board"></div><div id="score"></div><div id="banner"></div>
   <div id="touch"></div><div id="joy"><div id="knob"></div></div>
   <div id="fire">사격</div><div id="jump">점프</div><div id="reload">R</div><div id="scopebtn">스코프</div><button id="boardbtn">점수</button>

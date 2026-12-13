@@ -15,7 +15,7 @@ for (let i = 0; i < 30; i++) {
 }
 await p.evaluate(() => { window.__aishot.input.mouseFire = false; });
 await p.waitForTimeout(300);
-console.log('stat', await p.evaluate(() => document.getElementById('rstat').innerText), 'hp', await p.evaluate(() => window.__aishot.net.self?.health));
+console.log('stat', await p.evaluate(() => document.getElementById('rstat').innerText), 'foam', await p.evaluate(() => window.__aishot.net.self?.foam));
 await p.screenshot({ path: '/tmp/range.png' });
 // ESC menu: pause + live settings
 await p.keyboard.press('Escape'); await p.waitForTimeout(300);
