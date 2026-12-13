@@ -55,6 +55,13 @@ await p.waitForFunction(() => document.body.classList.contains('deploying'), nul
 await p.waitForTimeout(1000); await p.screenshot({ path: `${out}/drone-launch${tag}.png` });
 await p.waitForFunction(() => window.__aishot.net.self?.alive, null, { timeout: 10000 });
 const droneBack = await p.evaluate(() => ({ ms: performance.now() - window.__killAt, drone: window.__aishot.net.pred.drone, lives: window.__aishot.net.scores.get(window.__aishot.net.id).lives }));
+// the drone pick is remembered: next loss has the drone preselected (server + localStorage), and so does a fresh match
+await p.waitForTimeout(300);
+await p.evaluate(() => window.__aishot.local.hook({ t: 'killme' }));
+await p.waitForFunction(() => getComputedStyle(document.getElementById('choice')).display !== 'none', null, { timeout: 5000 });
+await p.waitForTimeout(400);
+const remembered = await p.evaluate(() => ({ ui: document.getElementById('chdrone').classList.contains('on'), server: window.__aishot.net.self.asDrone, stored: localStorage.getItem('aishot.pickDrone') }));
+console.log('remembered pick', JSON.stringify(remembered));
 const log = await p.evaluate(() => { const l = window.__log, a = [...l.deployMs].sort((x, y) => x - y); return { frames: l.deployFrames, starts: l.startSeen, p50: a[a.length >> 1]?.toFixed(1), p95: a[Math.floor(a.length * 0.95)]?.toFixed(1), max: a[a.length - 1]?.toFixed(1), aliveWhileDeploy: l.aliveWhileDeploy, durations: l.landLag.map(x => x.toFixed(0)) }; });
 console.log('start drop-in', startMs, 'ms, hud', JSON.stringify(hud), 'landed', JSON.stringify(st), 'moved', (moved - st.x).toFixed(2));
 console.log('robot respawn: choice', JSON.stringify(choiceUi), 'drop-in starts', depStart.toFixed(0), 'ms after the loss, control back after', back.ms.toFixed(0), 'ms drone=', back.drone);
