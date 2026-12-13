@@ -291,7 +291,7 @@ export function vmFoam(mesh: THREE.InstancedMesh, stacks: number, set: number, f
 }
 
 // ---------------------------------------------------------------- wrecks (recoverable robot parts)
-/** a pile of broken robot parts: shared geometry, one draw call per pile (+ beacon) */
+/** a pile of broken robot parts: shared geometry, one draw call per pile */
 let scrapCache: THREE.BufferGeometry | null = null;
 export function scrapGeo() {
   if (scrapCache) return scrapCache;
@@ -307,7 +307,7 @@ export function scrapGeo() {
   parts.push(cyl(0.12, 0.3, C.metal, -0.2, 0.12, 0.12, 1.4, 0.3, 10)); // dented foam tank
   return (scrapCache = mergeGeometries(parts));
 }
-export const RECYCLE = 0x3dffc0; // wreck beacon colour (recover = rebuild): not a team or foam colour
+export const RECYCLE = 0x3dffc0; // wreck gem colour (recover = rebuild): not a team or foam colour
 
 /** team badge shown over a set (purple) robot: friend or foe at a glance */
 export function teamBadge(mate: boolean) {

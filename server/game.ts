@@ -1,5 +1,5 @@
 import {
-  LIVES, MAX_LIVES, MAX_SCRAPS, SCRAP_PICK_R, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
+  LIVES, MAX_SCRAPS, SCRAP_PICK_R, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   BTN, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
@@ -190,11 +190,11 @@ export class Game {
     }
     // recover wrecks: walk over one = +1 spare robot (either team's wreck)
     if (this.scraps.length) for (const p of this.players.values()) {
-      if (!p.alive || p.lives >= MAX_LIVES || (p.bot?.dummy)) continue;
+      if (!p.alive || (p.bot?.dummy)) continue;
       for (let i = 0; i < this.scraps.length; i++) {
         const c = this.scraps[i];
         if (Math.hypot(c.x - p.state.x, c.z - p.state.z) < SCRAP_PICK_R && Math.abs(c.y - p.state.y) < 1.6) {
-          p.lives++; this.scraps.splice(i, 1); this.scrapDirty = true;
+          p.lives = Math.min(65535, p.lives + 1); this.scraps.splice(i, 1); this.scrapDirty = true;
           this.pendingEvents.push({ type: EV_PICKUP, a: p.id, b: c.id, c: 0 }); break;
         }
       }

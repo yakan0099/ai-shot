@@ -92,7 +92,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.foam).u8(p.ft)
-      .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0) | (p.team ? 4 : 0) | (p.out ? 8 : 0)).u16(p.kills).u16(p.deaths).u8(p.lives);
+      .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0) | (p.team ? 4 : 0) | (p.out ? 8 : 0)).u16(p.kills).u16(p.deaths).u16(p.lives);
   }
   // scrap piles: only when the list changed (plus a periodic refresh), 7 bytes each
   if (s.scraps) { w.u8(1).u8(s.scraps.length); for (const c of s.scraps) w.u8(c.id).i16(Math.round(c.x * 50)).i16(Math.round(c.y * 50)).i16(Math.round(c.z * 50)); }
@@ -131,7 +131,7 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
     const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, ammo, reload, foam, hard, frozen, foamT, respawn };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
-      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u8();
+      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u16();
       players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, foam, ft, alive: !!(f & 1), fired: !!(f & 2), kills, deaths, lives, out: !!(f & 8) });
     }
     let scraps: Scrap[] | undefined;

@@ -254,12 +254,10 @@ export class Renderer {
   private ringGeo = (() => { const g = new THREE.RingGeometry(0.62, 0.8, 36); g.rotateX(-Math.PI / 2); return g; })();
   private ringMat = [0xff3b30, 0x2f7dff].map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 }));
   // ---- wrecks ----
-  private scrapMeshes = new Map<number, { g: THREE.Group; beacon: THREE.Mesh; gem: THREE.Mesh; t: number }>();
-  private beaconGeo = (() => { const g = new THREE.CylinderGeometry(0.32, 0.32, 2.4, 16, 1, true); g.translate(0, 1.2, 0); return g; })();
-  private beaconMat = new THREE.MeshBasicMaterial({ color: RECYCLE, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  private scrapMeshes = new Map<number, { g: THREE.Group; gem: THREE.Mesh; t: number }>();
   private gemGeo = new THREE.OctahedronGeometry(0.14);
   private gemMat = new THREE.MeshBasicMaterial({ color: RECYCLE, toneMapped: false });
-  /** sync wreck piles with the server list (parts glint under a soft recycle beacon) */
+  /** sync wreck piles with the server list (parts + a small floating recycle gem, no light pillar) */
   setScraps(list: Scrap[], frameMs: number) {
     const seen = new Set<number>();
     for (const c of list) {
@@ -267,11 +265,10 @@ export class Renderer {
       let m = this.scrapMeshes.get(c.id);
       if (!m) {
         const g = new THREE.Group(); g.add(new THREE.Mesh(scrapGeo(), this.playerMat));
-        const beacon = new THREE.Mesh(this.beaconGeo, this.beaconMat); g.add(beacon);
         const gem = new THREE.Mesh(this.gemGeo, this.gemMat); gem.position.y = 1.0; g.add(gem);
         const floor = c.y + 0.1 - raycastMap([c.x, c.y + 0.1, c.z], [0, -1, 0], 6);
         g.position.set(c.x, floor, c.z); g.rotation.y = (c.id * 2.399) % 6.28; this.scene.add(g);
-        m = { g, beacon, gem, t: Math.random() * 6 }; this.scrapMeshes.set(c.id, m);
+        m = { g, gem, t: Math.random() * 6 }; this.scrapMeshes.set(c.id, m);
       }
       m.t += frameMs / 1000;
       m.gem.rotation.y = m.t * 2; m.gem.position.y = 0.95 + Math.sin(m.t * 2.5) * 0.08;
