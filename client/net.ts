@@ -1,3 +1,4 @@
+import { mapId, useMap } from '../shared/map';
 import { NADE_FUSE, TICK_MS } from '../shared/constants';
 import { copyInto, copyState, Input, NadeState, newState, PState, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
@@ -84,8 +85,11 @@ export class ClientNet {
     } else if (m.t === S_SNAP) this.onSnapshot(m.snap);
   }
 
+  /** the arena changed (switch the scene) */
+  onMap: ((id: number) => void) | null = null;
   private onSnapshot(s: Snapshot) {
     this.stats.snapshots++;
+    if (s.map !== mapId) { useMap(s.map); this.onMap?.(s.map); } // new arena (round start / join): prediction runs on it from now on
     if (this.firstSnap && this.id >= 0) { const me = s.players.find(p => p.id === this.id); if (me) { this.firstSnap = false; this.onRespawn?.(me.yaw); } }
     // --- clock / jitter estimation (arrival-time based, percentile of lateness over a 3s window) ---
     const d = s.tick - this.nowTicks();

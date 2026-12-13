@@ -3,7 +3,7 @@ import {
   LIVES, MAX_SCRAPS, SCRAP_PICK_R, SCRAP_DRONE_R, SCRAP_DRONE_H, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   BTN, CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
-import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
+import { MAP_BOXES, MAPS, TEAM_SPAWNS, useMap } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, NadeState, newState, PState, raycastMap, rayPlayer, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
@@ -48,13 +48,19 @@ export class Game {
   roundTimer = 0;
   private botNames = ['알파', '브라보', '찰리', '델타', '에코', '폭스', '골프', '호텔', '인디고', '줄리엣'];
 
+  /** arena of this room; every room switches the shared physics map to its own at the start of each step */
+  mapId = 0;
+  /** rotate to another arena at every new round (off for the shooting range and fixed-map tests) */
+  rotateMaps = false;
   constructor(public now: () => number = () => performance.now()) {}
+  /** pick the arena (also used by the server for a random first map) */
+  setMap(id: number) { this.mapId = MAPS[id] ? id : 0; useMap(this.mapId); }
 
   /** Shooting range: you alone vs. non-shooting targets at several distances (half of them strafe). */
   range = false;
   static RANGE_SPOT: [number, number] = [-28, 27];
   setupRange() {
-    this.range = true;
+    this.range = true; this.setMap(0); // the range targets are laid out on the rooftop
     const [ex, ez] = Game.RANGE_SPOT;
     const face = Math.atan2(-(0 - ex), -(0 - ez)); // look toward the map centre
     const clear = (x: number, z: number) => {
@@ -192,12 +198,14 @@ export class Game {
   }
 
   private resetRound() {
+    if (this.rotateMaps && !this.range) this.setMap((this.mapId + 1 + Math.floor(Math.random() * (MAPS.length - 1))) % MAPS.length); // a different arena each round
     this.score = [0, 0]; this.winner = 0; this.scraps.length = 0; this.scrapDirty = true; this.nades.length = 0;
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.lives = LIVES; p.out = false; p.queue.length = 0; this.deploy(p); }
   }
 
   step() {
     const t0 = this.now();
+    useMap(this.mapId); // rooms share one process: physics, bots and hit checks below run on this room's arena
     this.tick++;
     if (this.winner && --this.roundTimer <= 0) this.resetRound();
     for (const p of this.players.values()) {
@@ -431,7 +439,7 @@ export class Game {
       if (!p.send) continue;
       const s = p.state;
       const buf = encodeSnapshot({
-        nades, scraps, score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
+        map: this.mapId, nades, scraps, score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
         self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, drone: s.drone, nades: s.nades, nadeCd: s.nadeCd, build: s.build, alive: p.alive, respawn: Math.max(0, p.respawn), spawn: p.alive ? 0 : p.next, choice: p.alive ? 0 : p.choice, asDrone: p.choice > 0 ? p.wantDrone || p.lives === 0 : p.asDrone, canRobot: p.lives > 0 },
         players, events,

@@ -1,3 +1,4 @@
+import { MAPS } from '../shared/map';
 // Practice-mode game server running in its own thread so rendering hitches never delay the simulation.
 import { TICK_MS } from '../shared/constants';
 import { Game } from '../server/game';
@@ -16,6 +17,8 @@ self.onmessage = (ev: MessageEvent) => {
     const params: LinkParams = m.params;
     game = new Game(now);
     if (m.range) game.range = true;
+    else if (m.map >= 0) game.setMap(m.map);
+    else { game.setMap(Math.floor(Math.random() * MAPS.length)); game.rotateMaps = true; }
     down = new LinkSim(params, now, (b) => pending.push(b));
     up = new LinkSim(params, now, (b) => game!.onMessage(pid, b));
     pid = game.addPlayer(m.name || '나', false, (b) => down.send(b), 0);

@@ -93,12 +93,12 @@ export interface GameEvent { type: number; a: number; b: number; c: number; }
 export interface Scrap { id: number; x: number; y: number; z: number; }
 /** a grenade in flight: clients run the same simulation from the state they first see */
 export interface NadeSnap { id: number; owner: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; }
-export interface Snapshot { nades: NadeSnap[]; scraps?: Scrap[]; score: [number, number]; winner: number; roundTimer: number; tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
+export interface Snapshot { /** arena id (shared/map MAPS) */ map: number; nades: NadeSnap[]; scraps?: Scrap[]; score: [number, number]; winner: number; roundTimer: number; tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
 export interface RosterEntry { id: number; bot: boolean; team: number; name: string; }
 
 export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   const w = new Writer();
-  w.u8(S_SNAP).u32(s.tick).u32(s.ack).u16(s.score[0]).u16(s.score[1]).u8(s.winner).u16(s.roundTimer);
+  w.u8(S_SNAP).u32(s.tick).u32(s.ack).u16(s.score[0]).u16(s.score[1]).u8(s.winner).u16(s.roundTimer).u8(s.map);
   const m = s.self;
   // self state as f64 for position/velocity so reconciliation is exact
   w.f64(m.x).f64(m.y).f64(m.z).f64(m.vx).f64(m.vy).f64(m.vz);
@@ -141,7 +141,7 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
     return { t, list };
   }
   if (t === S_SNAP) {
-    const tick = r.u32(), ack = r.u32(); const score: [number, number] = [r.u16(), r.u16()]; const winner = r.u8(), roundTimer = r.u16();
+    const tick = r.u32(), ack = r.u32(); const score: [number, number] = [r.u16(), r.u16()]; const winner = r.u8(), roundTimer = r.u16(), map = r.u8();
     const x = r.f64(), y = r.f64(), z = r.f64(), vx = r.f64(), vy = r.f64(), vz = r.f64();
     const fl = r.u8(); const nades = r.u8(), nadeCd = r.u8(), build = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), foam = r.u8(), hard = r.u8(), frozen = r.u16(), foamT = r.u16(), respawn = r.u16(), spawn = r.u8(), choice = r.u8();
     const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), drone: fl & 4 ? 1 : 0, nades, nadeCd, build, fireCd, ammo, reload, foam, hard, frozen, foamT, respawn, spawn, choice, asDrone: !!(fl & 8), canRobot: !!(fl & 16) };
@@ -156,7 +156,7 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
     for (let k = 0; k < nn; k++) nadeList.push({ id: r.u8(), owner: r.u8(), x: r.f32(), y: r.f32(), z: r.f32(), vx: r.f32(), vy: r.f32(), vz: r.f32(), t: r.u8() });
     const ne = r.u8(); const events: GameEvent[] = [];
     for (let k = 0; k < ne; k++) events.push({ type: r.u8(), a: r.u8(), b: r.u8(), c: r.u8() });
-    return { t, snap: { nades: nadeList, scraps, score, winner, roundTimer, tick, ack, self, players, events } };
+    return { t, snap: { map, nades: nadeList, scraps, score, winner, roundTimer, tick, ack, self, players, events } };
   }
   return null;
 }

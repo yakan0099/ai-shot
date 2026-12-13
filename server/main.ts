@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { TICK_MS } from '../shared/constants';
 import { Game } from './game';
+import { MAPS } from '../shared/map';
 import { setupHighResTimers } from './hires';
 const timerInfo = setupHighResTimers();
 
@@ -15,7 +16,12 @@ const startedAt = performance.now();
 // Matchmaking: each room is a 5v5 match. Up to 2 humans per room (1v1: one per team), the rest are AI bots.
 const HUMANS_PER_ROOM = Number(process.env.HUMANS_PER_ROOM || 2);
 const rooms = new Set<Game>();
-function newRoom() { const g = new Game(() => performance.now()); rooms.add(g); return g; }
+function newRoom() {
+  const g = new Game(() => performance.now());
+  // arena: MAP=n pins one (tests), otherwise a random one and a different one every round
+  const fixed = process.env.MAP; if (fixed !== undefined && fixed !== '') g.setMap(Number(fixed)); else { g.setMap(Math.floor(Math.random() * MAPS.length)); g.rotateMaps = true; }
+  rooms.add(g); return g;
+}
 function pickRoom(): { game: Game; team: number } {
   for (const g of rooms) {
     const humans = [...g.players.values()].filter(p => !p.bot);
