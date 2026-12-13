@@ -4,7 +4,7 @@ const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
 await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow&gfx=low'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 });
 await p.screenshot({ path: '/tmp/menu.png' });
-await p.click('#setbtn'); await p.click('#rangebtn'); await p.waitForTimeout(2000);
+await p.click('#setbtn'); await p.evaluate(() => document.getElementById('rangebtn').click()); await p.waitForTimeout(2000);
 const info = await p.evaluate(() => { const a = window.__aishot; return { roster: [...a.net.roster.values()].map(r => r.name + (r.bot ? '' : '*')), me: [a.net.pred.x, a.net.pred.z], remotes: a.net.remotes().map(r => [r.x.toFixed(1), r.z.toFixed(1)]) }; });
 console.log(JSON.stringify(info));
 // shoot the targets for a while, aiming at their heads one by one

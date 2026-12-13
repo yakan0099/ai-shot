@@ -2,7 +2,7 @@ import { BUILD_TICKS, CHOICE_TICKS, NADE_FUSE, DEPLOY_DRONE_TICKS, DEPLOY_TICKS,
 import { aimDir, breakReady, raycastMap, rayPlayer, stepNade, throwNade } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-import { EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_DRONE, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
+import { EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
 import type { LinkParams } from './linksim';
 import { InputState } from './input';
@@ -266,11 +266,15 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       const div = document.createElement('div');
       const dr = !!(e.c & KILL_DRONE);
       div.innerHTML = e.a === e.b ? `<span class="${tc(e.b)}">${esc(nameOf(e.b))}</span> <i>${dr ? '드론 추락' : '💥 폭파'}</i>`
-        : `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${dr ? '🛸 드론 격추' : e.c & 1 ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>${!dr && net.scores.get(e.b)?.out ? ' <i>· 드론 전환</i>' : ''}`;
+        : `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${dr ? (e.c & KILL_CRASH ? '🛸 드론 격추 · 💥 추락 폭발' : '🛸 드론 격추') : e.c & 1 ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>${!dr && net.scores.get(e.b)?.out ? ' <i>· 드론 전환</i>' : ''}`;
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
       if (e.b !== net.id) { const pl = placeOf(e.b); sfxExplode(e.a === net.id ? Math.min(pl.dist, 8) : pl.dist, pl.pan, e.a === net.id); }
+      if (dr && (e.c & KILL_CRASH)) { // the crash bursts like a foam grenade (same blast, same sound)
+        const q = e.b === net.id ? net.pred : remotesNow.get(e.b);
+        if (q) { r.nadeBurst(q.x, q.y, q.z); const me = net.pred, dx = q.x - me.x, dz = q.z - me.z; sfxNadeBurst(Math.hypot(dx, dz), e.b === net.id ? 0 : -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); }
+      }
       if (dr) { if (e.b === net.id && !killcam) startDeath('드론 격추', `${e.a !== e.b ? nameOf(e.a) + '에게 ' : ''}격추되었습니다`); if (e.b !== net.id) { const pl = placeOf(e.b); sfxExplode(pl.dist * 1.5 + 5, pl.pan); } return; }
       if (e.a === net.id) { rs.kills++; if (range) rangeStats(); streak++; if (streak >= 2) setTimeout(() => sfxStreak(streak), 700); killNote(`💥 폭파 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 폭파!`, 'streak'), 700); }
       if (e.b === net.id) { streak = 0; if (!killcam) startDeath('기체 파괴', ''); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 굳은 뒤 ' : ''}폭파당했습니다`; }

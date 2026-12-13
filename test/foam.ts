@@ -2,7 +2,7 @@
 import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DROP_FALL_TICKS, CHOICE_TICKS, DRONE_SPAWN_Y } from '../shared/constants';
 import { TEAM_SPAWNS } from '../shared/map';
 import { applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
-import { EV_BUILT, EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C, encodeChoice } from '../shared/protocol';
+import { EV_BUILT, EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, decodeS2C, encodeChoice } from '../shared/protocol';
 import { Game } from '../server/game';
 
 let fails = 0;
@@ -96,6 +96,13 @@ const X0 = -26, Z0 = -16; // open ground on the map
   for (let i = 0; i < 120; i++) g.step();
   ok(evs.some(e => e.type === EV_HIT && (e.c & HIT_DOWN) && e.b === v), 'shot drone goes down');
   ok(evs.some(e => e.type === EV_KILL && (e.c & KILL_DRONE) && e.b === v && e.a === a) && g.score[0] === before, 'downed drone bursts on the ground (credited, no team score)');
+  ok(evs.some(e => e.type === EV_KILL && (e.c & KILL_CRASH) && e.b === v) && W.alive && W.state.foam === 0 && W.state.hard === 0, 'crash blast spares the drone\'s own team');
+  // the crash blast: an enemy robot 3m away gets a full grenade load (hardens); one 6m away does not; cover blocks it
+  evs.length = 0; A.alive = true; A.protect = 0; A.state = newState(X0 + 3, 0, Z0); W.state = newState(X0, 0, Z0 + 6);
+  V.alive = true; V.out = true; V.state = newState(X0, 1.5, Z0); V.state.drone = 1; V.state.frozen = 1; V.downBy = a;
+  let sv = V.lastSeq; for (let i = 0; i < 80 && V.alive; i++) { V.queue.push({ seq: ++sv, buttons: 0, yaw: 0, pitch: 0, viewTick: g.tick }); A.protect = 0; g.step(); }
+  ok(!V.alive && evs.some(e => e.type === EV_KILL && (e.c & KILL_CRASH) && e.b === v), 'downed drone hits the ground and bursts');
+  ok((A.state.hard > 0 || A.state.frozen > 0) && evs.some(e => e.type === EV_HIT && (e.c & HIT_NADE) && e.b === a && e.a === v), 'crash blast = foam grenade (5 foam, enemy 3m away hardens, credited to the pilot)');
 }
 // 12. drone lands on a wreck: 2s assembly (stuck), then a robot; a hit during assembly wrecks it
 { const g = new Game(); const evs: any[] = [];
