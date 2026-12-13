@@ -244,32 +244,6 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   addEventListener('keydown', (e) => { if (killcam && (e.code === 'Space' || e.code === 'Escape')) endKillcam(); });
   $('kcskip').addEventListener('pointerdown', (e) => { e.stopPropagation(); endKillcam(); });
-  // ---- foam state over enemy heads: 5 pips while foamed, a pulsing detonate mark once they are set ----
-  const DET_SVG = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="none" stroke="#ff8a3a" stroke-width="3"/><circle cx="20" cy="20" r="9" fill="#ff8a3a" opacity=".85"/><path d="M20 2v8M20 30v8M2 20h8M30 20h8" stroke="#ff8a3a" stroke-width="3"/><path d="M20 13l2 5 5 .5-4 3 1.5 5-4.5-3-4.5 3 1.5-5-4-3 5-.5z" fill="#fff"/></svg>';
-  const tags = new Map<number, { el: HTMLElement; pips: HTMLElement[]; key: string }>();
-  const updateTags = (list: { id: number; team: number; x: number; y: number; z: number; alive: boolean; foam: number }[]) => {
-    const me = net.pred, eye = [me.x, me.y + EYE_HEIGHT, me.z];
-    const seen = new Set<number>();
-    for (const q of list) {
-      if (q.team === net.myTeam || !q.alive || (!q.foam)) continue;
-      const pos = r.playerPos(q.id); if (!pos) continue;
-      const dx = pos.x - eye[0], dy = pos.y + 1.6 - eye[1], dz = pos.z - eye[2], dist = Math.hypot(dx, dy, dz);
-      if (dist > 70 || raycastMap(eye, [dx / dist, dy / dist, dz / dist], dist) < dist - 0.3) continue; // only what you can see
-      const sp = r.project(pos.x, pos.y + 2.0, pos.z); if (sp.behind) continue;
-      let t = tags.get(q.id);
-      if (!t) { const el = document.createElement('div'); el.className = 'ftag'; el.innerHTML = `<div class="ic">${DET_SVG}</div><div class="pp">${'<i></i>'.repeat(FOAM_MAX)}</div>`; $('hud').appendChild(el); t = { el, pips: [...el.querySelectorAll('.pp i')] as HTMLElement[], key: '' }; tags.set(q.id, t); }
-      seen.add(q.id);
-      const key = String(q.foam);
-      if (key !== t.key) {
-        t.key = key; const n = pfStacks(q.foam);
-        t.pips.forEach((p, i) => p.classList.toggle('on', i < n));
-        t.el.className = 'ftag' + (q.foam & PF_HARD ? ' hard' : '') + (q.foam & PF_FROZEN ? ' frozen' : '') + (q.foam & PF_READY ? ' ready' : '');
-      }
-      const sc = Math.max(0.6, Math.min(1.3, 14 / Math.max(1, dist)));
-      t.el.style.display = 'flex'; t.el.style.transform = `translate(${sp.x}px, ${sp.y}px) translate(-50%, -100%) scale(${sc.toFixed(2)})`;
-    }
-    for (const [id, t] of tags) if (!seen.has(id)) t.el.style.display = 'none';
-  };
   // ---- directional damage: arcs that keep pointing at the attacker while you turn ----
   type Hurt = { id: number; x: number; z: number; t: number; el: HTMLElement; head: boolean };
   const hurts: Hurt[] = [];
@@ -307,12 +281,12 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       else { x = rnd() < 0.5 ? rnd() * (wet ? 60 : 150) : 640 - rnd() * (wet ? 60 : 150); y = rnd() * 360; }
       const rad = (wet ? 10 : 16) + rnd() * (wet ? 26 : 38);
       const gr = g.createRadialGradient(x - rad * 0.3, y - rad * 0.3, rad * 0.1, x, y, rad);
-      if (wet) { gr.addColorStop(0, 'rgba(240,255,190,.95)'); gr.addColorStop(0.6, 'rgba(198,239,58,.9)'); gr.addColorStop(1, 'rgba(120,160,20,0)'); }
-      else { gr.addColorStop(0, 'rgba(255,252,240,1)'); gr.addColorStop(0.7, 'rgba(222,214,192,1)'); gr.addColorStop(1, 'rgba(150,140,120,0)'); }
+      if (wet) { gr.addColorStop(0, 'rgba(255,248,190,.95)'); gr.addColorStop(0.6, 'rgba(255,210,31,.9)'); gr.addColorStop(1, 'rgba(200,140,0,0)'); }
+      else { gr.addColorStop(0, 'rgba(214,180,255,1)'); gr.addColorStop(0.7, 'rgba(138,61,255,1)'); gr.addColorStop(1, 'rgba(70,20,140,0)'); }
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
     }
     if (!wet) { // cracks
-      g.strokeStyle = 'rgba(90,80,64,.55)'; g.lineWidth = 1.5;
+      g.strokeStyle = 'rgba(40,10,80,.6)'; g.lineWidth = 1.5;
       for (let i = 0; i < 26; i++) { let x = rnd() < 0.5 ? rnd() * 120 : 640 - rnd() * 120, y = rnd() * 360; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 40; y += (rnd() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
     }
     return `url(${c.toDataURL()})`;
@@ -507,7 +481,6 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       } else {
         r.updatePlayers(remotes, net.myTeam, dt);
         updateHurt(dt);
-        updateTags(remotes);
         r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
       }
 

@@ -48,7 +48,7 @@ export class Renderer {
   private puffs: { s: THREE.Sprite; life: number }[] = [];
   private flashTexture = flashTex();
   private puffTex = radialTex('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
-  private holeTex = radialTex('rgba(206,240,80,1)', 'rgba(170,215,40,0)'); // foam round splat (paint-ball like)
+  private holeTex = radialTex('rgba(255,215,40,1)', 'rgba(255,190,0,0)'); // foam round splat (paint-ball like)
   pixelRatio = 1;
   shake = 0;
   private skyTime = { value: 0 };
@@ -172,10 +172,10 @@ export class Renderer {
     const N = 240;
     this.sparkPos = new Float32Array(N * 3).fill(-999); this.sparkVel = new Float32Array(N * 3); this.sparkLife = new Float32Array(N);
     this.sparkGeo = new THREE.BufferGeometry(); this.sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
-    const sparks = new THREE.Points(this.sparkGeo, new THREE.PointsMaterial({ color: 0xdaf27a, size: 0.04, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const sparks = new THREE.Points(this.sparkGeo, new THREE.PointsMaterial({ color: 0xffe066, size: 0.04, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     sparks.frustumCulled = false; this.scene.add(sparks);
     for (let i = 0; i < 48; i++) {
-      const dm = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ map: this.holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+      const dm = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), new THREE.MeshBasicMaterial({ map: this.holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
       dm.visible = false; this.scene.add(dm); this.decals.push(dm);
     }
     if (!mobile) { this.muzzleLight = new THREE.PointLight(0xffb050, 0, 8, 2); this.scene.add(this.muzzleLight); }
@@ -192,7 +192,7 @@ export class Renderer {
     const dark = new THREE.MeshStandardMaterial({ color: 0x24272c, metalness: 0.55, roughness: 0.42 });
     const mid = new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.4, roughness: 0.5 });
     const tan = new THREE.MeshStandardMaterial({ color: 0x3b4048, metalness: 0.3, roughness: 0.6 });
-    const lime = new THREE.MeshStandardMaterial({ color: 0xb8f03a, emissive: 0x6a9a10, emissiveIntensity: 0.6, metalness: 0, roughness: 0.3, transparent: true, opacity: 0.9 });
+    const lime = new THREE.MeshStandardMaterial({ color: 0xffd21f, emissive: 0x9a7a00, emissiveIntensity: 0.6, metalness: 0, roughness: 0.3, transparent: true, opacity: 0.9 });
     const part = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); this.gun.add(o); return o; };
     part(0.06, 0.08, 0.36, dark, 0, 0, -0.02);           // receiver
     part(0.055, 0.06, 0.2, tan, 0, -0.005, -0.28);       // handguard
@@ -227,7 +227,7 @@ export class Renderer {
     this.gunRoot.add(this.gun);
     this.gunRoot.position.set(0.2, -0.19, -0.42); this.gunRoot.scale.setScalar(0.85);
     this.vmScene.add(this.gunRoot);
-    const brass = new THREE.MeshLambertMaterial({ color: 0x9fb84a, emissive: 0x24300a }); // spent foam capsules
+    const brass = new THREE.MeshLambertMaterial({ color: 0xd8b23a, emissive: 0x302408 }); // spent foam capsules
     const cg = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6); cg.rotateZ(Math.PI / 2);
     for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(cg, brass); m.visible = false; this.vmScene.add(m); this.casings.push({ m, v: new THREE.Vector3(), r: new THREE.Vector3(), life: 0 }); }
   }
@@ -259,7 +259,7 @@ export class Renderer {
     g.add(new THREE.Mesh(geo.glow, glowMat)); // unlit team strips + foam tank window: readable at any distance and in shade
     const leg = (x: number) => { const m = new THREE.Mesh(geo.leg, mat); m.position.set(x, 0.8, 0); g.add(m); return m; };
     const legL = leg(-0.1), legR = leg(0.1);
-    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTexture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xe8ffb0 }));
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTexture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xfff0b0 }));
     flash.position.set(0.12, 1.25, -0.9); flash.scale.set(0.45, 0.45, 1); flash.visible = false; g.add(flash);
     if (mate) {
       const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.18, 4), new THREE.MeshBasicMaterial({ color: 0x7dffa0, fog: false }));
@@ -312,7 +312,7 @@ export class Renderer {
         v.foam.foam = p.foam; v.foam.ft = p.ft;
         this.foamFx.add(v.g.matrix, v.foam, frameMs, v.g.position);
       }
-      if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.7; v.mat.emissive.setHex(0xd8ff60); }
+      if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.7; v.mat.emissive.setHex(0xffe060); }
       if (v.flashT > 0) { v.flashT -= frameMs; if (v.flashT <= 0) v.flash.visible = false; }
     }
     for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); this.players.delete(id); }
@@ -399,10 +399,10 @@ export class Renderer {
   private splats: THREE.Mesh[] = []; private splatIdx = 0;
   private initBlood() {
     this.bloodGeo.setAttribute('position', new THREE.BufferAttribute(this.bloodPos, 3));
-    const pts = new THREE.Points(this.bloodGeo, new THREE.PointsMaterial({ color: 0xc6ef3a, size: 0.1, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, depthWrite: false, alphaTest: 0.05 }));
+    const pts = new THREE.Points(this.bloodGeo, new THREE.PointsMaterial({ color: 0xffd21f, size: 0.12, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, depthWrite: false, alphaTest: 0.05 }));
     pts.frustumCulled = false; this.scene.add(pts);
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
-    g.fillStyle = 'rgba(196,236,70,0.95)';
+    g.fillStyle = 'rgba(255,210,31,0.95)';
     g.beginPath(); g.arc(64, 64, 26, 0, 7); g.fill();
     for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28, d = 22 + Math.random() * 34, r = 3 + Math.random() * 8; g.beginPath(); g.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, 7); g.fill(); }
     const tex = new THREE.CanvasTexture(c);
@@ -437,8 +437,8 @@ export class Renderer {
       this.bloodVel[i * 3 + 2] = dir.z * sp + (Math.random() - 0.5) * 2.4;
       this.bloodLife[i] = 0.45 + Math.random() * 0.45;
     }
-    this.puff(hp, 0xe8ff9a, head ? 1.3 : 0.9);
-    this.puff(hp.clone().addScaledVector(dir, 0.5), 0xc6ef3a, head ? 0.9 : 0.6);
+    this.puff(hp, 0xfff0a0, head ? 1.6 : 1.2);
+    this.puff(hp.clone().addScaledVector(dir, 0.5), 0xffd21f, head ? 1.1 : 0.8);
     // splatter on whatever is behind the victim (within 3.5m), and a drop on the floor
     const o = [hp.x, hp.y, hp.z], d = [dir.x, -0.15, dir.z];
     const imp = this.impact(o, d);
@@ -471,8 +471,8 @@ export class Renderer {
     // white beam exactly as wide as the hit zone (AIM_PAD on each side), so what you see is what hits
     // glow as wide as the hit zone; starts a few metres out so it doesn't blot out the view right in front of the gun
     { const len = muzzle.distanceTo(p); if (len > 4) this.tracer(muzzle.clone().lerp(p, 3.5 / len), p, 0xffffff, AIM_PAD, 0.5, 170); }
-    this.tracer(muzzle, p, 0xeeffc0, 0.022, 1, 170);       // bright core so it reads against the sky
-    this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xd8f08a, 0.35);
+    this.tracer(muzzle, p, 0xfff4c0, 0.022, 1, 170);       // bright core so it reads against the sky
+    this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xffe27a, 0.45);
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
     this.recoilV += 0.5; // short straight slide-back only: no muzzle climb, no camera shake
@@ -486,7 +486,7 @@ export class Renderer {
     const { p: hit, n } = this.impact(o, d);
     const v = this.players.get(p.id);
     const from = new THREE.Vector3(0.12, 1.26, -0.88).applyEuler(new THREE.Euler(0, p.yaw, 0)).add(new THREE.Vector3(p.x, p.y, p.z));
-    this.tracer(from, hit, 0xd6f27a, 0.02, 1, 130);
+    this.tracer(from, hit, 0xffd84a, 0.02, 1, 130);
     this.sparksAt(hit, n, 5); this.decalAt(hit, n);
     if (v) { v.flash.visible = true; v.flash.material.rotation = Math.random() * 6; v.flashT = 50; }
   }

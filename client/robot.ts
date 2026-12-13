@@ -7,9 +7,9 @@ import { FOAM_MAX } from '../shared/constants';
 import { PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { radialTex } from './textures';
 
-export const FOAM_WET = new THREE.Color(0xc6ef3a);   // fresh chemical foam: lime
-export const FOAM_HARD = new THREE.Color(0xe4ddc8);  // set foam: pale, chalky
-const FOAM_HOT = new THREE.Color(0xff8a3a);          // primed to blow: orange pulse
+export const FOAM_WET = new THREE.Color(0xffd21f);   // fresh chemical foam: yellow
+export const FOAM_HARD = new THREE.Color(0x8a3dff);  // set foam: purple (immobilized, one more hit blows it)
+const FOAM_HOT = new THREE.Color(0xd9a6ff);          // primed to blow: bright violet pulse
 
 // ---------------------------------------------------------------- robot model
 function colored(geo: THREE.BufferGeometry, color: number) {
@@ -28,8 +28,8 @@ function cyl(r: number, h: number, color: number, x: number, y: number, z: numbe
 }
 
 const C = { base: 0x3a4049, panel: 0x5b626d, deep: 0x1c1f24, metal: 0x6f7782, joint: 0x2a2e34 };
-const TEAM = [0xff4a3d, 0x4aa2ff];        // glow strips: enemy red, my team blue
-const TEAM_PAINT = [0x8a2a22, 0x24508f];  // painted (lit) team accents
+const TEAM = [0xff3b30, 0x3d9bff];        // glow strips: enemy red, my team blue
+const TEAM_PAINT = [0xb3261e, 0x1f5fcf];  // armour plates painted in the team colour: red vs blue at a glance
 
 export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; glow: THREE.BufferGeometry; }
 const cache: (RobotGeo | null)[] = [null, null];
@@ -41,13 +41,13 @@ export function robotGeo(mate: number): RobotGeo {
     box(0.34, 0.13, 0.22, C.deep, 0, 0.86, 0),                 // pelvis
     box(0.15, 0.16, 0.13, C.joint, 0, 0.99, 0.01),             // spine
     box(0.3, 0.12, 0.2, C.base, 0, 1.08, -0.01),               // abdomen
-    box(0.46, 0.25, 0.27, C.base, 0, 1.27, 0),                 // chest
-    box(0.38, 0.17, 0.05, C.panel, 0, 1.29, -0.15, -0.12),     // chest plate
+    box(0.46, 0.25, 0.27, paint, 0, 1.27, 0),                  // chest (team colour)
+    box(0.38, 0.17, 0.05, paint, 0, 1.29, -0.15, -0.12),      // chest plate
     box(0.2, 0.06, 0.05, paint, 0, 1.17, -0.14),               // team plate
-    box(0.17, 0.12, 0.24, C.panel, 0.31, 1.38, 0, 0, 0, -0.25),  // shoulders
-    box(0.17, 0.12, 0.24, C.panel, -0.31, 1.38, 0, 0, 0, 0.25),
+    box(0.17, 0.12, 0.24, paint, 0.31, 1.38, 0, 0, 0, -0.25),  // shoulders (team colour)
+    box(0.17, 0.12, 0.24, paint, -0.31, 1.38, 0, 0, 0, 0.25),
     cyl(0.05, 0.1, C.joint, 0, 1.46, 0),                       // neck
-    box(0.19, 0.24, 0.27, C.base, 0, 1.62, 0.01),              // narrow, long head
+    box(0.19, 0.24, 0.27, paint, 0, 1.62, 0.01),               // narrow, long head (team colour)
     box(0.15, 0.15, 0.06, C.deep, 0, 1.6, -0.135),             // face plate
     box(0.05, 0.06, 0.3, C.panel, 0, 1.76, 0.02),              // crest
     cyl(0.008, 0.16, C.metal, 0.08, 1.82, 0.08),               // antenna
@@ -63,7 +63,7 @@ export function robotGeo(mate: number): RobotGeo {
     cyl(0.03, 0.12, C.metal, 0.12, 1.25, -0.8, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10),
   ]);
   const leg = mergeGeometries([
-    box(0.13, 0.36, 0.15, C.base, 0, -0.18, 0),                // thigh
+    box(0.13, 0.36, 0.15, paint, 0, -0.18, 0),                 // thigh (team colour)
     box(0.03, 0.22, 0.01, paint, 0, -0.18, -0.08),             // team stripe
     box(0.14, 0.08, 0.16, C.panel, 0, -0.39, -0.01),           // knee
     box(0.1, 0.34, 0.12, C.base, 0, -0.57, 0.02),              // shin
@@ -75,9 +75,9 @@ export function robotGeo(mate: number): RobotGeo {
     box(0.012, 0.028, 0.2, glowC, 0.1, 1.66, 0.01), box(0.012, 0.028, 0.2, glowC, -0.1, 1.66, 0.01), // head side lines
     box(0.03, 0.17, 0.012, glowC, 0.13, 1.28, -0.178, -0.12), box(0.03, 0.17, 0.012, glowC, -0.13, 1.28, -0.178, -0.12), // chest strips
     box(0.16, 0.025, 0.012, glowC, 0.31, 1.38, -0.125), box(0.16, 0.025, 0.012, glowC, -0.31, 1.38, -0.125),
-    box(0.3, 0.03, 0.012, glowC, 0, 1.33, 0.385),             // back of the tank: readable from behind
-    cyl(0.134, 0.05, 0xb8f03a, 0, 1.22, 0.25, 0, 0, 14),      // tank window: lime foam inside
-    cyl(0.047, 0.05, 0xb8f03a, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10), // launcher canister window
+    box(0.3, 0.05, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.05, 0.012, glowC, 0, 1.1, 0.385), // back of the tank: readable from behind
+    cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 14),      // tank window: yellow foam inside
+    cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10), // launcher canister window
   ]);
   return (cache[mate] = { body, leg, glow });
 }
@@ -101,6 +101,8 @@ const SHELL: Blob[] = [
   [0, 1.63, 0, 0.18, 0.21, 0.2], [0, 1.22, 0.27, 0.2, 0.26, 0.18], [0.12, 1.24, -0.5, 0.1, 0.1, 0.3], [0, 1.45, -0.05, 0.3, 0.14, 0.22],
 ];
 const PER = STACKS.length * 3 + 1 + SHELL.length;
+/** how far foam swells beyond its base blob size (user: bigger, more visible expansion) */
+const SWELL = 1.6;
 
 export interface FoamView {
   /** packed foam byte from the snapshot + hardening/frozen ticks */ foam: number; ft: number;
@@ -121,7 +123,7 @@ export class FoamFx {
   // debris: robot chunks and foam shards flying out of an explosion or a break-out
   private debris: { pos: THREE.Vector3; rot: THREE.Euler; scl: THREE.Vector3; v: THREE.Vector3; r: THREE.Vector3; life: number; floor: number; s: number; kind: number }[] = [];
   private chunks: THREE.InstancedMesh;
-  private static KIND = [new THREE.Color(0x3a4049), new THREE.Color(0x6f7782), new THREE.Color(0xe4ddc8), new THREE.Color(0xc6ef3a)];
+  private static KIND = [new THREE.Color(0x3a4049), new THREE.Color(0x6f7782), new THREE.Color(0x8a3dff), new THREE.Color(0xffd21f)];
   private fire: { s: THREE.Sprite; life: number; max: number; grow: number }[] = [];
   private cores: THREE.Sprite[] = [];
   private light: THREE.PointLight | null = null;
@@ -141,7 +143,7 @@ export class FoamFx {
     for (let i = 0; i < 72; i++) this.debris.push({ pos: new THREE.Vector3(), rot: new THREE.Euler(), scl: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), life: 0, floor: 0, s: 1, kind: i % 4 });
     const fireTex = radialTex('rgba(255,240,200,1)', 'rgba(255,120,30,0)');
     for (let i = 0; i < 24; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: fireTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); s.visible = false; scene.add(s); this.fire.push({ s, life: 0, max: 1, grow: 1 }); }
-    const coreTex = radialTex('rgba(255,170,80,1)', 'rgba(255,90,20,0)');
+    const coreTex = radialTex('rgba(215,160,255,1)', 'rgba(140,60,255,0)');
     for (let i = 0; i < capacity; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: coreTex, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, toneMapped: false })); s.visible = false; scene.add(s); this.cores.push(s); }
     const ringGeo = new THREE.RingGeometry(0.85, 1, 40); ringGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); m.visible = false; scene.add(m); this.ringPool.push({ m, life: 0 }); }
@@ -154,6 +156,7 @@ export class FoamFx {
 
   private put(g: THREE.Matrix4, b: Blob, scale: number, seed: number, color: THREE.Color, jitter = 0) {
     if (scale <= 0.01 || this.n >= this.blobs.instanceMatrix.count) return;
+    scale *= SWELL;
     _e.set(hash(seed) * 6, hash(seed + 1) * 6, hash(seed + 2) * 6); _q.setFromEuler(_e);
     _p.set(b[0] + jitter * (hash(seed + this.time) - 0.5), b[1], b[2]);
     _s.set(b[3] * scale, b[4] * scale, b[5] * scale);
@@ -173,7 +176,7 @@ export class FoamFx {
     // how far the foam has set: 0 = wet, 1 = rock hard
     const set = frozen ? 1 : hard ? Math.max(0, Math.min(1, 1 - f.ft / 60)) : 0;
     const pulse = frozen ? 0.5 + 0.5 * Math.sin(this.time * (ready ? 7 : 11)) : 0;
-    _c.copy(FOAM_WET).lerp(FOAM_HARD, set); if (frozen) _c.lerp(FOAM_HOT, 0.12 + 0.28 * pulse);
+    _c.copy(FOAM_WET).lerp(FOAM_HARD, set); if (frozen) _c.lerp(FOAM_HOT, 0.08 + 0.22 * pulse);
     const col = _c.clone();
     for (let i = 0; i < FOAM_MAX; i++) {
       const t = f.pop[i]; if (t < 0) continue;
@@ -186,7 +189,7 @@ export class FoamFx {
     if (set > 0) {
       const e = 1 - Math.pow(1 - set, 2.2);
       const jit = ready ? 0.025 : 0; // shell trembles once you can break out
-      for (let j = 0; j < SHELL.length; j++) this.put(g, SHELL[j], e * (0.92 + 0.12 * hash(f.seed + j)), f.seed * 17 + j + 50, col, jit);
+      for (let j = 0; j < SHELL.length; j++) this.put(g, SHELL[j], e * (0.92 + 0.12 * hash(f.seed + j)) * 0.78, f.seed * 17 + j + 50, col, jit);
     }
     if (frozen && this.coreIdx < this.cores.length) { // volatile glow inside the shell: "one more hit and it blows"
       const c = this.cores[this.coreIdx++]; c.visible = true; c.position.set(worldPos.x, worldPos.y + 1.15, worldPos.z);
@@ -201,7 +204,7 @@ export class FoamFx {
     this.blobs.instanceMatrix.needsUpdate = true; if (this.blobs.instanceColor) this.blobs.instanceColor.needsUpdate = true;
   }
 
-  private thud(p: THREE.Vector3) { this.ring(p, 0.6, 0.25, 0xf2ecd8); }
+  private thud(p: THREE.Vector3) { this.ring(p, 0.6, 0.25, 0xb98cff); }
   private ring(p: THREE.Vector3, size: number, life: number, color: number) {
     const r = this.ringPool.reduce((a, b) => (a.life < b.life ? a : b));
     r.m.position.set(p.x, p.y + 0.05, p.z); r.m.scale.setScalar(size); r.m.visible = true; r.life = life; r.m.userData = { max: life, size };
@@ -240,7 +243,7 @@ export class FoamFx {
     const c = new THREE.Vector3(p.x, p.y + 0.9, p.z);
     for (let i = 0; i < 18; i++) this.chunk(c, 2, 0.1, 3.5, 3.5, 1.6, floor);
     for (let i = 0; i < 3; i++) this.flame(c.clone().add(new THREE.Vector3(0, (i - 1) * 0.5, 0)), 0.9, 0.5, 2.2, 0x3a3830);
-    this.ring(new THREE.Vector3(p.x, floor, p.z), 0.4, 0.35, 0xf2ecd8);
+    this.ring(new THREE.Vector3(p.x, floor, p.z), 0.4, 0.35, 0xb98cff);
   }
 
   update(frameMs: number) {
@@ -284,7 +287,7 @@ export function vmFoam(mesh: THREE.InstancedMesh, stacks: number, set: number, f
   const count = set > 0 ? FOAM_MAX : stacks;
   for (let i = 0; i < count; i++) {
     const t = pops[i] ?? 400; const k = t < 120 ? (t / 120) * 1.35 : t < 300 ? 1.35 - 0.35 * ((t - 120) / 180) : 1;
-    const b = VM_BLOBS[i]; const s = k * (1 + 0.6 * set);
+    const b = VM_BLOBS[i]; const s = k * 1.4 * (1 + 0.6 * set);
     _e.set(i * 1.3, i * 2.1, i * 0.7); _q.setFromEuler(_e); _p.set(b[0], b[1], b[2]); _s.set(b[3] * s, b[4] * s, b[5] * s);
     _m.compose(_p, _q, _s); mesh.setMatrixAt(n, _m); mesh.setColorAt(n, _c); n++;
   }
