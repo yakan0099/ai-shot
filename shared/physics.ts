@@ -19,18 +19,19 @@ export interface PState {
   drone: number;  // 1 = flying a kamikaze drone (frozen > 0 then means shot down and falling)
   nades: number;  // foam grenades left
   nadeCd: number; // ticks until the next throw
+  build: number;  // > 0: a drone rebuilding itself into a robot on a wreck (ticks left)
 }
 export interface Input { seq: number; buttons: number; yaw: number; pitch: number; viewTick: number; }
 
 export function newState(x = 0, y = 0, z = 0): PState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, fireCd: 0, ammo: MAG_SIZE, reload: 0, foam: 0, hard: 0, frozen: 0, foamT: 0, drone: 0, nades: NADES, nadeCd: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, fireCd: 0, ammo: MAG_SIZE, reload: 0, foam: 0, hard: 0, frozen: 0, foamT: 0, drone: 0, nades: NADES, nadeCd: 0, build: 0 };
 }
 export function copyState(s: PState): PState { return { ...s }; }
 export function copyInto(dst: PState, s: PState) {
   dst.x = s.x; dst.y = s.y; dst.z = s.z; dst.vx = s.vx; dst.vy = s.vy; dst.vz = s.vz;
   dst.onGround = s.onGround; dst.fireCd = s.fireCd; dst.ammo = s.ammo; dst.reload = s.reload;
   dst.foam = s.foam; dst.hard = s.hard; dst.frozen = s.frozen; dst.foamT = s.foamT;
-  dst.drone = s.drone; dst.nades = s.nades; dst.nadeCd = s.nadeCd;
+  dst.drone = s.drone; dst.nades = s.nades; dst.nadeCd = s.nadeCd; dst.build = s.build;
 }
 
 /** Apply one foam hit (server only). Returns what happened: 'explode' when the target was already immobilized. */
@@ -110,6 +111,12 @@ function stepDrone(s: PState, inp: Input, btn: number, locked: boolean, boxes: B
 export function stepPlayer(s: PState, inp: Input, boxes: Box[] = MAP_BOXES): boolean {
   const locked = foamTick(s, inp.buttons);
   const btn = locked ? 0 : inp.buttons;
+  if (s.build > 0) { // assembling on a wreck: no control; finishes as a fresh robot (a hit before that wrecks it: locked)
+    s.vx = s.vz = 0; s.vy = 0;
+    if (locked) { s.build = 0; return false; }
+    if (--s.build === 0) { s.drone = 0; s.nades = NADES; s.ammo = MAG_SIZE; s.reload = 0; s.fireCd = 0; s.onGround = true; s.foam = s.hard = s.frozen = s.foamT = 0; }
+    return false;
+  }
   if (s.drone) { stepDrone(s, inp, btn, locked, boxes); return false; }
   const maxSp = MOVE_SPEED * (1 - FOAM_SLOW * s.foam);
   let fx = 0, fz = 0;

@@ -1,5 +1,5 @@
 import {
-  DRONE_HEIGHT, DRONE_RAM_R, DRONE_RESPAWN_TICKS, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
+  BUILD_TICKS, DRONE_HEIGHT, DRONE_RAM_R, DRONE_RESPAWN_TICKS, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
   LIVES, MAX_SCRAPS, SCRAP_PICK_R, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   BTN, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
@@ -7,7 +7,7 @@ import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, NadeState, newState, PState, raycastMap, rayPlayer, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
-  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_DRONE, NadeSnap, Scrap,
+  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_DRONE, NadeSnap, Scrap,
   GameEvent, HIT_HARDEN, PF_FROZEN, PF_HARD, PF_READY, PlayerSnap, quantizeInput,
 } from '../shared/protocol';
 import { BotBrain } from './bot';
@@ -197,9 +197,10 @@ export class Game {
         p.lastSeq = inp.seq;
         if (!p.alive) continue;
         p.yaw = inp.yaw; p.pitch = Math.max(-1.5, Math.min(1.5, inp.pitch)); p.viewTick = inp.viewTick;
-        const wasFrozen = p.state.frozen > 0, nadesBefore = p.state.nades;
+        const wasFrozen = p.state.frozen > 0, nadesBefore = p.state.nades, wasBuild = p.state.build > 0;
         const fired = stepPlayer(p.state, inp);
         if (wasFrozen && p.state.frozen === 0) this.pendingEvents.push({ type: EV_BREAK, a: p.id, b: 0, c: 0 });
+        if (wasBuild && p.state.build === 0 && !p.state.drone) { p.out = false; p.protect = 60; p.downBy = -1; this.pendingEvents.push({ type: EV_BUILT, a: p.id, b: 0, c: 0 }); }
         if (fired) { p.fired = true; p.protect = 0; this.fire(p, inp); }
         if (p.state.nades < nadesBefore) { // grenade out: same launch the thrower's client predicted
           p.protect = 0;
@@ -220,7 +221,7 @@ export class Game {
     for (let i = this.nades.length - 1; i >= 0; i--) { const g = this.nades[i]; if (stepNade(g.st)) { this.nades.splice(i, 1); this.burst(g); } }
     // recover wrecks: walk over one = +1 spare robot (either team's wreck); a drone that dives onto one rebuilds into a robot there
     if (this.scraps.length) for (const p of this.players.values()) {
-      if (!p.alive || (p.bot?.dummy) || (p.state.drone && p.state.frozen > 0)) continue;
+      if (!p.alive || (p.bot?.dummy) || (p.state.drone && (p.state.frozen > 0 || p.state.build > 0))) continue;
       for (let i = 0; i < this.scraps.length; i++) {
         const c = this.scraps[i];
         const dy = p.state.y - c.y;
@@ -228,8 +229,8 @@ export class Game {
           this.scraps.splice(i, 1); this.scrapDirty = true;
           const rebuilt = !!p.state.drone;
           if (rebuilt) {
-            p.out = false; const yaw = p.yaw;
-            p.state = newState(c.x, c.y, c.z); p.yaw = yaw; p.protect = 60; p.downBy = -1;
+            // settle on the wreck and assemble for 2s (stuck, and one foam hit wrecks the half-built robot)
+            const s = p.state; s.x = c.x; s.y = c.y; s.z = c.z; s.vx = s.vy = s.vz = 0; s.onGround = true; s.build = BUILD_TICKS;
           } else p.lives = Math.min(65535, p.lives + 1);
           this.pendingEvents.push({ type: EV_PICKUP, a: p.id, b: c.id, c: rebuilt ? 1 : 0 }); break;
         }
@@ -237,7 +238,7 @@ export class Game {
     }
     // record lag-compensation history (positions as clients will see them for this tick)
     const pos = new Map<number, { x: number; y: number; z: number; alive: boolean; drone: boolean }>();
-    for (const p of this.players.values()) pos.set(p.id, { x: Math.fround(p.state.x), y: Math.fround(p.state.y), z: Math.fround(p.state.z), alive: p.alive, drone: !!p.state.drone });
+    for (const p of this.players.values()) pos.set(p.id, { x: Math.fround(p.state.x), y: Math.fround(p.state.y), z: Math.fround(p.state.z), alive: p.alive, drone: !!p.state.drone && !p.state.build });
     this.history.push({ tick: this.tick, pos });
     if (this.history.length > MAX_REWIND_TICKS + 8) this.history.shift();
 
@@ -270,7 +271,7 @@ export class Game {
     let best: { id: number; t: number; head: boolean } | null = null;
     for (const v of this.players.values()) {
       if (v === p || !v.alive || v.team === p.team) continue; // no friendly fire: shots pass through teammates
-      const rp = this.rewound(v.id, vt) ?? { ...v.state, alive: true, drone: !!v.state.drone };
+      const rp = this.rewound(v.id, vt) ?? { ...v.state, alive: true, drone: !!v.state.drone && !v.state.build };
       if (!rp.alive) continue;
       const hit = rayPlayer(o, d, rp.x, rp.y, rp.z, p.bot ? 0 : AIM_PAD, rp.drone);
       if (hit && hit.t < wallT && (!best || hit.t < best.t)) best = { id: v.id, t: hit.t, head: hit.head };
@@ -340,7 +341,7 @@ export class Game {
   private droneCheck(p: SPlayer) {
     const s = p.state;
     if (s.frozen > 0) { if (s.onGround || s.frozen > 240) this.kill(this.players.get(p.downBy) ?? null, p); return; }
-    if (this.winner) return;
+    if (this.winner || s.build > 0) return;
     const cx = s.x, cy = s.y + DRONE_HEIGHT / 2, cz = s.z;
     const latest = this.tick - 1, vt = Math.max(latest - MAX_REWIND_TICKS, Math.min(latest, p.viewTick));
     for (const v of this.players.values()) {
@@ -392,7 +393,7 @@ export class Game {
   private sendSnapshots() {
     const players: PlayerSnap[] = [];
     for (const p of this.players.values()) {
-      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, drone: !!p.state.drone });
+      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, drone: !!p.state.drone && !p.state.build, build: p.state.build });
     }
     const events = this.pendingEvents.splice(0, 60);
     const nades: NadeSnap[] = this.nades.map(g => ({ id: g.id, owner: g.owner, ...g.st }));
@@ -403,7 +404,7 @@ export class Game {
       const buf = encodeSnapshot({
         nades, scraps, score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
-        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, drone: s.drone, nades: s.nades, nadeCd: s.nadeCd, alive: p.alive, respawn: Math.max(0, p.respawn), spawn: p.alive ? 0 : p.next },
+        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, drone: s.drone, nades: s.nades, nadeCd: s.nadeCd, build: s.build, alive: p.alive, respawn: Math.max(0, p.respawn), spawn: p.alive ? 0 : p.next },
         players, events,
       });
       this.stats.bytesOut += buf.byteLength; this.stats.snapshotsOut++;

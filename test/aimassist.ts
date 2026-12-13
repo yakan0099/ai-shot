@@ -3,7 +3,7 @@ import { AimAssist } from '../client/aimassist';
 import { PF_FROZEN, PF_HARD } from '../shared/protocol';
 let fails = 0; const ok = (c: boolean, m: string) => { console.log(c ? 'PASS' : 'FAIL', m); if (!c) fails++; };
 const me = { x: -26, y: 0, z: -16 };
-const enemy = (foam: number, drone = false) => [{ team: 1, id: 5, x: -16, y: drone ? 1.5 : 0, z: -16.3, yaw: 0, pitch: 0, alive: true, foam, ft: 0, drone }];
+const enemy = (foam: number, drone = false) => [{ team: 1, id: 5, x: -16, y: drone ? 1.5 : 0, z: -16.3, yaw: 0, pitch: 0, alive: true, foam, ft: 0, drone, build: 0 }];
 const yaw = -Math.PI / 2;
 const run = (list: any) => { const a = new AimAssist(); return a.update(16, me, yaw, 0.05, list); };
 ok(!!run(enemy(0)), 'normal enemy: tracked');

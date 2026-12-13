@@ -10,7 +10,7 @@ export interface Transport {
   close(): void;
 }
 
-export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; }
+export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; build: number; }
 
 function lerpAngle(a: number, b: number, f: number) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * f; }
 
@@ -125,7 +125,7 @@ export class ClientNet {
     st.x = s.self.x; st.y = s.self.y; st.z = s.self.z; st.vx = s.self.vx; st.vy = s.self.vy; st.vz = s.self.vz;
     st.onGround = s.self.onGround; st.fireCd = s.self.fireCd; st.ammo = s.self.ammo; st.reload = s.self.reload;
     st.foam = s.self.foam; st.hard = s.self.hard; st.frozen = s.self.frozen; st.foamT = s.self.foamT;
-    st.drone = s.self.drone; st.nades = s.self.nades; st.nadeCd = s.self.nadeCd;
+    st.drone = s.self.drone; st.nades = s.self.nades; st.nadeCd = s.self.nadeCd; st.build = s.self.build;
     if (s.self.alive) for (const i of this.pending) stepPlayer(st, i);
     const respawned = s.self.alive && !this.wasAlive;
     const ex = old.x - st.x, ey = old.y - st.y, ez = old.z - st.z;
@@ -217,7 +217,7 @@ export class ClientNet {
       const src = pa;
       out.push({
         team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
-        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft, drone: src.drone,
+        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft, drone: src.drone, build: src.build,
       });
     }
     // remote fire effects when the render clock passes a snapshot with fired flag

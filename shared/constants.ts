@@ -67,6 +67,8 @@ export const DRONE_CEIL = 14;       // flight ceiling (m)
 export const DRONE_RAM_R = 0.8;     // ramming reach from the drone's centre to a robot's hull
 export const DRONE_RESPAWN_TICKS = 120;
 export const DRONE_SPAWN_Y = 3;
+/** a drone that lands on a wreck rebuilds into a robot there: 2s of assembly (stuck in place; one foam hit wrecks it) */
+export const BUILD_TICKS = 120;
 
 // ---- foam grenade: area burst = 5 foam hits (instant hardening) on every enemy in range ----
 export const NADES = 2;             // per robot spawn

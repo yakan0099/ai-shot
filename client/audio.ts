@@ -258,3 +258,17 @@ export function sfxDeploy(c: 'clank' | 'power' | 'hatch' | 'drop' | 'retro' | 's
     case 'land': noise(o, t, 0.4, 0.75, 'lowpass', 420); tone(o, t, 85, 32, 0.35, 0.45, 'sine'); noise(o, t + 0.02, 0.18, 0.25, 'bandpass', 1800, 2); break;
   }
 }
+/** robot assembly on a wreck: servo whine rising over 2s with welding crackle */
+export function sfxBuild(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7), v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 40);
+  tone(o, t, 220, 660, 1.9, 0.08 * v, 'sawtooth');
+  for (let i = 0; i < 12; i++) noise(o, t + i * 0.16 + Math.random() * 0.05, 0.05, 0.18 * v, 'highpass', 3500 + Math.random() * 2500);
+}
+/** assembly done: power-up chime + clunk */
+export function sfxBuilt(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7), v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 40);
+  tone(o, t, 110, 70, 0.18, 0.5 * v); noise(o, t, 0.08, 0.3 * v, 'lowpass', 800);
+  [523, 784, 1047].forEach((f, i) => tone(o, t + 0.08 + i * 0.07, f, f, 0.22, 0.12 * v, 'triangle'));
+}
+/** drone target lock: two rising beeps; unlock: one low beep */
+export function sfxLock(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); if (on) { tone(o, t, 1400, 1400, 0.06, 0.14, 'square'); tone(o, t + 0.08, 2100, 2100, 0.1, 0.14, 'square'); } else tone(o, t, 700, 500, 0.12, 0.1, 'square'); }

@@ -6,7 +6,7 @@ import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 import { concreteTex, crateTex, flashTex, groundTex, metalTex, radialTex } from './textures';
 import { droneGeo, FoamFx, FoamView, glowMat, newFoamView, RECYCLE, robotGeo, scrapGeo, teamBadge, vmFoam } from './robot';
-import { NADE_R } from '../shared/constants';
+import { BUILD_TICKS, NADE_R } from '../shared/constants';
 import { FOAM_MAX } from '../shared/constants';
 import { PF_FROZEN, PF_HARD, Scrap } from '../shared/protocol';
 
@@ -15,7 +15,7 @@ const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
 interface Tracer { line: THREE.Mesh; life: number; max: number; }
-interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; }
+interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; clip: THREE.Plane | null; sparkT: number; }
 
 /** Box with UVs scaled to world size so textures keep a constant density. */
 function worldBox(w: number, h: number, d: number, density = 0.5) {
@@ -296,7 +296,7 @@ export class Renderer {
     const badge = teamBadge(mate); badge.position.y = 2.25; badge.visible = false; g.add(badge);
     const ring = new THREE.Mesh(this.ringGeo, mate ? this.ringMat[1] : this.ringMat[0]); ring.position.y = 0.04; ring.visible = false; g.add(ring);
     this.scene.add(g);
-    return { dg: null, rotors: [], dpod: null, tilt: 0, roll: 0, badge, ring, mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
+    return { clip: null, sparkT: 0, dg: null, rotors: [], dpod: null, tilt: 0, roll: 0, badge, ring, mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
   }
 
   /** dust ring at a landing robot's feet (pooled puffs) */
@@ -319,7 +319,8 @@ export class Renderer {
   private buildDrone(v: PView, mate: boolean) {
     const k = mate ? 1 : 0; const geo = this.droneGeos[k] ??= droneGeo(k);
     const g = new THREE.Group();
-    g.add(new THREE.Mesh(geo.body, v.mat)); g.add(new THREE.Mesh(geo.glow, glowMat));
+    const dm = v.mat.clone(); dm.clippingPlanes = null; // own material: the robot's assembly clipping must not cut the drone
+    g.add(new THREE.Mesh(geo.body, dm)); g.add(new THREE.Mesh(geo.glow, glowMat));
     for (const [x, z] of [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]) { const r = new THREE.Mesh(geo.rotor, this.rotorMat); r.position.set(x, 0, z); g.add(r); v.rotors.push(r); }
     const pod = new THREE.Mesh(this.podGeo, this.podMat); pod.position.y = 0.2; pod.visible = false; g.add(pod); v.dpod = pod; // foam that downed it
     this.scene.add(g); v.dg = g;
@@ -389,6 +390,35 @@ export class Renderer {
     }
   }
 
+  /** drone rebuilding a robot on a wreck: the robot is printed from the feet up under a cutting plane, the drone rides the
+   *  weld line as the build head and sinks into the chest at the end; recycle-coloured sparks and a ring mark the spot */
+  private buildingFx(v: PView, p: RemoteView, mate: boolean, frameMs: number) {
+    const k = 1 - p.build / BUILD_TICKS; // 0..1
+    if (!v.dg) this.buildDrone(v, mate);
+    if (!v.clip) { v.clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0); v.mat.clippingPlanes = [v.clip]; v.mat.needsUpdate = true; this.renderer.localClippingEnabled = true; }
+    const h = p.y + 0.02 + k * 1.95;
+    v.clip.constant = h; // keeps everything below h
+    v.g.visible = true; v.g.rotation.set(0, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z); v.g.updateMatrix();
+    (v.g.children[1] as THREE.Mesh).visible = k > 0.85; // team glow strips light up when the head goes on
+    v.legL.rotation.x = v.legR.rotation.x = 0;
+    v.badge.visible = false; v.ring.visible = true; v.ring.scale.setScalar(1 + 0.08 * Math.sin(k * 30));
+    const dg = v.dg!; dg.visible = k < 0.92; dg.position.set(p.x, h + 0.02, p.z); dg.rotation.set(0, p.yaw + k * 9, 0, "YXZ"); dg.scale.setScalar(1 - 0.5 * k);
+    for (const r of v.rotors) r.rotation.y += frameMs * 0.05;
+    v.sparkT -= frameMs;
+    if (v.sparkT <= 0) { // welding sparks around the build line
+      v.sparkT = 45; const a = Math.random() * 6.28;
+      const sp = new THREE.Vector3(p.x + Math.cos(a) * 0.32, h, p.z + Math.sin(a) * 0.32);
+      this.sparksAt(sp, new THREE.Vector3(Math.cos(a), 0.4, Math.sin(a)), 3);
+      if (Math.random() < 0.35) this.puff(sp, RECYCLE, 0.25);
+    }
+  }
+  /** assembly complete: drop the cutting plane, a flash of recycle light */
+  private builtFx(v: PView, p: RemoteView) {
+    v.mat.clippingPlanes = null; v.mat.needsUpdate = true; v.clip = null; (v.g.children[1] as THREE.Mesh).visible = true; v.dg!.scale.setScalar(1);
+    this.puff({ x: p.x, y: p.y + 1.0, z: p.z }, RECYCLE, 1.6); this.puff({ x: p.x, y: p.y + 1.6, z: p.z }, 0xffffff, 0.9);
+    this.sparksAt(new THREE.Vector3(p.x, p.y + 1.7, p.z), new THREE.Vector3(0, 1, 0), 14);
+  }
+
   private seen = new Set<number>();
   updatePlayers(list: RemoteView[], myTeam: number, frameMs = 16) {
     if (myTeam !== this.zoneTeam) { // my side's spawn zone is blue, the enemy's red
@@ -423,6 +453,8 @@ export class Renderer {
       if (v.dg) v.dg.visible = p.alive && p.drone;
       if (!p.alive) {
         v.deathT += frameMs; v.g.visible = false;
+        if (v.clip) { v.mat.clippingPlanes = null; v.mat.needsUpdate = true; v.clip = null; }
+      } else if (p.build > 0) { this.buildingFx(v, p, mate, frameMs); continue;
       } else if (p.drone && v.dg) { // kamikaze drone: banks into its motion, rotors spin; shot down = foam-wrapped, tumbling
         v.g.visible = false; v.badge.visible = v.ring.visible = false;
         const dg = v.dg; const vx = (p.x - dg.position.x) / Math.max(1, frameMs) * 1000, vz = (p.z - dg.position.z) / Math.max(1, frameMs) * 1000;
@@ -436,6 +468,7 @@ export class Renderer {
         if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.7; }
         continue;
       } else {
+        if (v.clip) { this.builtFx(v, p); }
         v.flinch = Math.max(0, v.flinch - frameMs / 160);
         const fl = frozen ? 0 : v.flinch;
         v.g.visible = true; v.g.rotation.set(-fl * 0.18, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z);

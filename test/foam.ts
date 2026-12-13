@@ -2,7 +2,7 @@
 import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, RESPAWN_TICKS } from '../shared/constants';
 import { TEAM_SPAWNS } from '../shared/map';
 import { applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
-import { EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C } from '../shared/protocol';
+import { EV_BUILT, EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C } from '../shared/protocol';
 import { Game } from '../server/game';
 
 let fails = 0;
@@ -97,13 +97,34 @@ const X0 = -26, Z0 = -16; // open ground on the map
   ok(evs.some(e => e.type === EV_HIT && (e.c & HIT_DOWN) && e.b === v), 'shot drone goes down');
   ok(evs.some(e => e.type === EV_KILL && (e.c & KILL_DRONE) && e.b === v && e.a === a) && g.score[0] === before, 'downed drone bursts on the ground (credited, no team score)');
 }
+// 12. drone lands on a wreck: 2s assembly (stuck), then a robot; a hit during assembly wrecks it
+{ const g = new Game(); const evs: any[] = [];
+  const a = g.addPlayer('A', false, (b) => { const m = decodeS2C(b); if (m && m.t === 11) evs.push(...m.snap.events); }, 0);
+  const e = g.addPlayer('E', false, null, 1);
+  const A = g.players.get(a)!, E = g.players.get(e)!; E.alive = false; E.respawn = 1e9;
+  const put = () => { A.alive = true; A.protect = 0; A.out = true; A.lives = 0; A.state = newState(X0, 0.3, Z0); A.state.drone = 1; A.state.nades = 0; g.scraps.push({ id: 99, x: X0 + 0.2, y: 0, z: Z0 }); };
+  put(); let seq = A.lastSeq; const feed = (n: number, btn: number = BTN.FWD) => { for (let i = 0; i < n; i++) A.queue.push({ seq: ++seq, buttons: btn, yaw: 0, pitch: 0, viewTick: g.tick + i }); };
+  feed(2); g.step(); g.step();
+  ok(A.state.build > 0 && A.state.drone === 1 && evs.some(q => q.type === EV_PICKUP && q.c === 1), 'drone on a wreck starts assembling');
+  const x = A.state.x; feed(60, BTN.FWD | BTN.JUMP | BTN.FIRE); for (let i = 0; i < 60; i++) g.step();
+  ok(A.state.x === x && A.state.build > 0 && A.state.build <= 60 && A.out, 'stuck in place while assembling (1s in)');
+  feed(70); for (let i = 0; i < 70; i++) g.step();
+  ok(A.state.drone === 0 && A.state.build === 0 && !A.out && A.state.nades === 2 && evs.some(q => q.type === EV_BUILT && q.a === a), 'after 2s: a robot again (grenades restocked)');
+  // hit during assembly -> wrecked
+  evs.length = 0; put(); feed(2); g.step(); g.step(); ok(A.state.build > 0, 'assembling again');
+  E.alive = true; E.protect = 0; E.state = newState(X0 + 8, 0, Z0); let s2 = E.lastSeq;
+  const yaw = Math.atan2(-(A.state.x - E.state.x), -(A.state.z - E.state.z)), pitch = Math.atan2(1.0 - 1.6, Math.hypot(A.state.x - E.state.x, A.state.z - E.state.z));
+  for (let i = 0; i < 3; i++) E.queue.push({ seq: ++s2, buttons: i === 0 ? BTN.FIRE : 0, yaw, pitch, viewTick: g.tick + i - 1 });
+  feed(10, 0); for (let i = 0; i < 10; i++) g.step();
+  ok(!A.alive && evs.some(q => q.type === EV_HIT && (q.c & HIT_DOWN) && q.b === a) && evs.some(q => q.type === EV_KILL && (q.c & KILL_DRONE) && q.b === a), 'one hit on the half-built robot (robot-size hitbox) wrecks it');
+}
 // 11. long match with drones and grenades
 {
   const g = new Game(); g.fillBots();
   const c = { ram: 0, rammed: 0, nade: 0, nadeHit: 0, droneKill: 0, rebuild: 0, droneSeen: 0, wins: 0 }; let last = 0; const ws: string[] = [];
   g.addPlayer('watch', false, (b) => { const m = decodeS2C(b); if (!m || m.t !== 11) return; for (const e of m.snap.events) {
     if (e.type === EV_RAM) c.ram++; if (e.type === EV_HIT && (e.c & HIT_RAM)) c.rammed++; if (e.type === EV_NADE) c.nade++; if (e.type === EV_HIT && (e.c & HIT_NADE)) c.nadeHit++;
-    if (e.type === EV_KILL && (e.c & KILL_DRONE)) c.droneKill++; if (e.type === EV_PICKUP && e.c) c.rebuild++; }
+    if (e.type === EV_KILL && (e.c & KILL_DRONE)) c.droneKill++; if (e.type === EV_BUILT) c.rebuild++; }
     c.droneSeen = Math.max(c.droneSeen, m.snap.players.filter(q => q.drone).length);
     if (m.snap.winner && !last) { c.wins++; ws.push(m.snap.score.join(':') + ' drones=' + m.snap.players.filter(q => q.out).length); } last = m.snap.winner; }, 0);
   g.fillBots();
