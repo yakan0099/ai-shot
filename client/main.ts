@@ -1,4 +1,4 @@
-import { DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, breakReady, raycastMap, rayPlayer } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -88,6 +88,19 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const dep = new Deploy(r.scene, r.renderer, r.camera);
   dep.onCue = (c) => sfxDeploy(c);
   const stopDeploy = () => { dep.stop(); document.body.classList.remove('deploying'); };
+  let cineKey = '';
+  // ---- respawn choice (3s after a loss): robot (uses a spare, 10s drop-in) or drone (4s launch) ----
+  let myPick: boolean | null = null;
+  const choose = (drone: boolean) => {
+    const s = net.self; if (!s || s.alive || !(s.choice > 0)) return;
+    if (!drone && !s.canRobot) return;
+    myPick = drone; net.sendChoice(drone); sfxUi();
+  };
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Digit1' || e.code === 'Numpad1') choose(false);
+    else if (e.code === 'Digit2' || e.code === 'Numpad2') choose(true);
+  });
+  for (const [id, d] of [['chrobot', false], ['chdrone', true]] as const) $(id).addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); choose(d); });
   const onResize = () => r.resize(innerWidth, innerHeight);
   addEventListener('resize', onResize); onResize();
 
@@ -516,18 +529,27 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (death && alive) endDeath();
       { // drop-in: from the carrier bay to the landing spot (first-person view at the spawn on the last frame)
         const sf = net.self;
-        const want = settings.deploy && !range && !alive && !!sf && sf.spawn > 0 && !net.winner;
+        // after the robot/drone choice window; the landing spot arrives a few seconds in (inside the closed bay)
+        const want = settings.deploy && !range && !alive && !!sf && sf.choice === 0 && sf.respawn > 0 && !net.winner;
+        const SP = TEAM_SPAWNS[net.myTeam] ?? TEAM_SPAWNS[0];
+        const spot = (drone: boolean) => { const s = sf && sf.spawn > 0 ? SP[sf.spawn - 1] : null; return s ? [s[0], drone ? Math.max(s[1], 0) + DRONE_SPAWN_Y : s[1], s[2]] : null; };
         if (want && !dep.active) {
-          const drone = !!net.scores.get(net.id)?.out, s = TEAM_SPAWNS[net.myTeam]?.[sf!.spawn - 1];
-          if (s) {
-            const lead = drone ? DEPLOY_DRONE_TICKS : DEPLOY_TICKS;
-            dep.start(s[0], drone ? Math.max(s[1], 0) + DRONE_SPAWN_Y : s[1], s[2], net.myTeam === 0 ? -Math.PI / 2 : Math.PI / 2, drone, (lead - sf!.respawn) * TICK_MS / 1000);
-            endDeath(); document.body.classList.add('deploying');
-            $('cinecap').textContent = drone ? '드론 사출' : '강하 투입'; $('cinesub').textContent = drone ? 'LAUNCH' : 'DROP IN';
-          }
+          const drone = sf!.asDrone, s = spot(drone), prov = SP[2];
+          const lead = drone ? DEPLOY_DRONE_TICKS : DEPLOY_TICKS;
+          dep.start(s ? s[0] : prov[0], s ? s[1] : drone ? DRONE_SPAWN_Y : 0, s ? s[2] : prov[2], net.myTeam === 0 ? -Math.PI / 2 : Math.PI / 2, drone, (lead - sf!.respawn) * TICK_MS / 1000, !!s);
+          endDeath(); document.body.classList.add('deploying'); cineKey = '';
         } else if (dep.active && !want) stopDeploy();
+        if (dep.active) { const s = spot(sf!.asDrone); if (s) dep.setSpot(s[0], s[1], s[2]); }
       }
       if (dep.active) {
+        { // captions: phase, assembly %, system check lines, countdown
+          const h = dep.hud(), key = `${h.cap}|${h.sub}|${h.lines.length}|${h.count}`;
+          if (key !== cineKey) {
+            cineKey = key; $('cinecap').textContent = h.cap; $('cinesub').textContent = h.sub;
+            $('cinelines').innerHTML = h.lines.map(l => `<div>${esc(l)}</div>`).join('');
+            const c = $('cinecount'); c.textContent = h.count; c.classList.remove('pop'); if (h.count) { void c.offsetWidth; c.classList.add('pop'); }
+          }
+        }
         const pose = dep.update(dt);
         r.updatePlayers(remotes, net.myTeam, dt);
         updateHurt(dt);
@@ -638,9 +660,18 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (killcam) $('banner').style.display = 'none';
       if (s && !s.alive) {
         const me = net.scores.get(net.id), out = !!me?.out;
-        $('respline').innerHTML = `${out ? '드론 출격까지' : '리스폰까지'} <span class="num">${(s.respawn / 60).toFixed(1)}</span>초`;
-        $('spareline').textContent = out ? '예비 기체가 없어 자폭 드론으로 출격합니다 · 잔해에 내려앉으면 로봇 재조립' : `예비 기체 ${me?.lives ?? 0}대 남음 · 잔해를 회수하면 +1`;
+        const choosing = s.choice > 0;
+        $('respline').innerHTML = choosing ? `출격 방식 선택 <span class="num">${(s.choice / 60).toFixed(1)}</span>초` : `${s.asDrone ? '드론 출격까지' : '리스폰까지'} <span class="num">${(s.respawn / 60).toFixed(1)}</span>초`;
+        $('spareline').textContent = choosing ? '' : out ? '예비 기체가 없어 자폭 드론으로 출격합니다 · 잔해에 내려앉으면 로봇 재조립' : `예비 기체 ${me?.lives ?? 0}대 남음 · 잔해를 회수하면 +1`;
         $('dead').classList.toggle('outall', out);
+        const ch = $('choice'); ch.style.display = choosing ? 'flex' : 'none';
+        if (choosing) {
+          if (myPick !== null && myPick !== s.asDrone && s.canRobot) { /* waiting for the server to confirm */ } else myPick = null;
+          const pickDrone = myPick ?? s.asDrone;
+          $('chrobot').className = `opt${!pickDrone ? ' on' : ''}${s.canRobot ? '' : ' off'}`; $('chdrone').className = `opt${pickDrone ? ' on' : ''}`;
+          $('chrobotsub').textContent = s.canRobot ? `예비 기체 ${me?.lives ?? 0}대 · 강하 10초` : '예비 기체 없음';
+          ($('chbar') as HTMLElement).style.width = `${(100 * s.choice / CHOICE_TICKS).toFixed(1)}%`;
+        } else myPick = null;
       }
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
       $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x · 화면 ${Math.round(1000 / refreshMs())}Hz`;

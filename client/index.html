@@ -118,7 +118,21 @@ body.killcam #rl,body.killcam #rldone{display:none!important}
 #cine .cap{position:absolute;left:0;right:0;bottom:calc(9vh + 14px);text-align:center;color:#fff;text-shadow:0 2px 6px #000}
 #cine .cap b{display:block;font:400 30px "Black Han Sans",sans-serif;letter-spacing:8px}#cine .cap span{font:700 12px Rajdhani,sans-serif;letter-spacing:8px;opacity:.75}
 body.deploying #cine{display:block}
-body.deploying #dead,body.deploying #foambox,body.deploying #cross,body.deploying #hz,body.deploying .arc,body.deploying #hitmark,body.deploying #scope,body.deploying #freeze,body.deploying #foamhard,body.deploying #foamwet{display:none!important}
+#cinelines{position:absolute;left:calc(24px + env(safe-area-inset-left));top:calc(9vh + 18px);font:700 14px Rajdhani,"Noto Sans KR",sans-serif;letter-spacing:2px;color:#9fe0ff;text-shadow:0 1px 4px #000}
+#cinelines div{animation:cl .25s ease-out;margin-bottom:4px}#cinelines div::before{content:'▸ ';color:#3dffc0}
+@keyframes cl{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+#cinecount{position:absolute;left:0;right:0;top:38%;text-align:center;font:400 110px "Black Han Sans",sans-serif;color:#fff;text-shadow:0 0 30px rgba(255,60,40,.9),0 6px 0 #000;opacity:0}
+#cinecount.pop{animation:cc .33s ease-out forwards}@keyframes cc{0%{opacity:0;transform:scale(1.6)}30%{opacity:1;transform:scale(1)}100%{opacity:.85;transform:scale(.96)}}
+#choice{display:none;flex-direction:column;align-items:center;margin-top:16px;pointer-events:auto}
+#choice .opts{display:flex;gap:12px}
+#choice .opt{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:168px;padding:10px 14px;border-radius:10px;border:2px solid rgba(255,255,255,.35);background:rgba(0,0,0,.55);color:#fff;font:700 16px "Noto Sans KR",sans-serif;cursor:pointer;touch-action:none}
+#choice .opt span{font-size:12px;font-weight:400;opacity:.8}#choice .opt kbd{font:700 12px Rajdhani,sans-serif;border:1px solid rgba(255,255,255,.6);border-radius:4px;padding:0 5px;margin-right:6px}
+#choice .opt.on{border-color:#3dffc0;background:rgba(61,255,192,.18);box-shadow:0 0 14px rgba(61,255,192,.45)}
+#choice #chdrone.on{border-color:#ffd21f;background:rgba(255,210,31,.16);box-shadow:0 0 14px rgba(255,210,31,.45)}
+#choice .opt.off{opacity:.35;pointer-events:none}
+#choice .bar{width:348px;height:4px;margin-top:10px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden}#choice .bar i{display:block;height:100%;width:100%;background:#fff}
+body.touch #choice .opt kbd{display:none}
+body.deploying #dead,body.deploying #foambox,body.deploying #ammobox,body.deploying #cross,body.deploying #hz,body.deploying .arc,body.deploying #hitmark,body.deploying #scope,body.deploying #freeze,body.deploying #foamhard,body.deploying #foamwet{display:none!important}
 body.dying #foambox,body.dying #cross,body.dying #hz,body.dying .arc,body.dying #hitmark,body.dying #scope{display:none!important}
 canvas.dying{filter:grayscale(var(--gs,0)) contrast(calc(1 + var(--gs,0) * .2)) brightness(calc(1 - var(--gs,0) * .12))}
 #board{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(10,14,20,.88);padding:14px 20px;border-radius:12px;display:none;z-index:9;min-width:300px}
@@ -257,7 +271,7 @@ body.touch.drone #dronehud{top:96px}body.touch #dronehud .t{font-size:20px}body.
     <div class="logo">AI<span>SHOT</span></div></div>
   <div class="panel">
     <h2>출격 준비</h2>
-    <div class="sub"><b id="ver">v1.4.0 강하</b> · 5대5 팀전 · 30킬 또는 상대 로봇 전멸</div>
+    <div class="sub"><b id="ver">v1.5.0 강하 작전</b> · 5대5 팀전 · 30킬 또는 상대 로봇 전멸</div>
     <label for="name">닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
     <label for="ping">연습 모드 네트워크 환경 (렉 체감 테스트)</label>
     <select id="ping">
@@ -292,8 +306,8 @@ body.touch.drone #dronehud{top:96px}body.touch #dronehud .t{font-size:20px}body.
   <div id="foamwet"></div><div id="foamhard"></div><div id="foamflash"></div>
   <div id="freeze"><svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="70" class="bg"/><circle cx="80" cy="80" r="70" class="fg" id="frfg"/></svg><div id="ficon"></div><div id="fkey"><b id="fkeyb">SPACE</b><span>깨고 나오기</span></div></div>
   <div id="ammobox"><div id="ammo" class="num">30</div><div id="rbw"><div id="reloadbar"></div></div><div id="nadebox"><span id="nadeicons"></span> 폼수류탄 <kbd>G</kbd></div></div>
-  <div id="cine"><i class="bt"></i><i class="bb"></i><div class="cap"><b id="cinecap">강하 투입</b><span id="cinesub">DROP IN</span></div></div>
-  <div id="dead"><div class="eli">SIGNAL LOST</div><div class="big">기체 파괴</div><div class="slash"></div><div class="s" id="killer"></div><div class="s" id="respline">리스폰까지 <span id="respawn" class="num"></span>초</div><div class="s" id="spareline"></div></div>
+  <div id="cine"><i class="bt"></i><i class="bb"></i><div class="cap"><b id="cinecap">강하 투입</b><span id="cinesub">DROP IN</span></div><div id="cinelines"></div><div id="cinecount"></div></div>
+  <div id="dead"><div class="eli">SIGNAL LOST</div><div class="big">기체 파괴</div><div class="slash"></div><div class="s" id="killer"></div><div class="s" id="respline">리스폰까지 <span id="respawn" class="num"></span>초</div><div class="s" id="spareline"></div><div id="choice"><div class="opts"><button id="chrobot" class="opt"><b><kbd>1</kbd> 로봇 출격</b><span id="chrobotsub">강하 10초</span></button><button id="chdrone" class="opt"><b><kbd>2</kbd> 자폭 드론</b><span>사출 4초 · 예비 기체 유지</span></button></div><div class="bar"><i id="chbar"></i></div></div></div>
   <div id="board"></div><div id="score"></div><div id="banner"></div>
   <div id="touch"></div><div id="joy"><div id="knob"></div></div>
   <div id="fire">사격</div><div id="nadebtn">수류탄</div><div id="jump">점프</div><div id="reload">R</div><div id="scopebtn">스코프</div><button id="boardbtn">점수</button>

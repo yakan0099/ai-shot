@@ -32,54 +32,54 @@ const TEAM = [0xff3b30, 0x3d9bff];        // glow strips: enemy red, my team blu
 const TEAM_PAINT = [0xb3261e, 0x1f5fcf];  // armour plates painted in the team colour: red vs blue at a glance
 
 export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; glow: THREE.BufferGeometry; }
+/** the robot split into the modules it is assembled from (same boxes as the merged model, in robot-local positions) */
+export interface RobotParts { core: THREE.BufferGeometry; chest: THREE.BufferGeometry; shoulderL: THREE.BufferGeometry; shoulderR: THREE.BufferGeometry; head: THREE.BufferGeometry; armR: THREE.BufferGeometry; armL: THREE.BufferGeometry; tank: THREE.BufferGeometry; launcher: THREE.BufferGeometry;
+  glowHead: THREE.BufferGeometry; glowChest: THREE.BufferGeometry; glowShoulders: THREE.BufferGeometry; glowTank: THREE.BufferGeometry; glowLauncher: THREE.BufferGeometry; leg: THREE.BufferGeometry; }
 const cache: (RobotGeo | null)[] = [null, null];
+const partCache: (RobotParts | null)[] = [null, null];
+function partLists(mate: number) {
+  const paint = TEAM_PAINT[mate], glowC = TEAM[mate];
+  return {
+    core: [box(0.34, 0.13, 0.22, C.deep, 0, 0.86, 0), box(0.15, 0.16, 0.13, C.joint, 0, 0.99, 0.01), box(0.3, 0.12, 0.2, C.base, 0, 1.08, -0.01)], // pelvis, spine, abdomen
+    chest: [box(0.46, 0.25, 0.27, paint, 0, 1.27, 0), box(0.38, 0.17, 0.05, paint, 0, 1.29, -0.15, -0.12), box(0.2, 0.06, 0.05, paint, 0, 1.17, -0.14), cyl(0.05, 0.1, C.joint, 0, 1.46, 0)], // chest (team colour), plate, team plate, neck
+    shoulderR: [box(0.17, 0.12, 0.24, paint, 0.31, 1.38, 0, 0, 0, -0.25)],
+    shoulderL: [box(0.17, 0.12, 0.24, paint, -0.31, 1.38, 0, 0, 0, 0.25)],
+    head: [box(0.19, 0.24, 0.27, paint, 0, 1.62, 0.01), box(0.15, 0.15, 0.06, C.deep, 0, 1.6, -0.135), box(0.05, 0.06, 0.3, C.panel, 0, 1.76, 0.02), cyl(0.008, 0.16, C.metal, 0.08, 1.82, 0.08)], // narrow long head, face plate, crest, antenna
+    armR: [box(0.1, 0.42, 0.11, C.base, 0.3, 1.18, -0.12, 1.1), box(0.08, 0.08, 0.09, C.deep, 0.22, 1.2, -0.33)],
+    armL: [box(0.1, 0.46, 0.11, C.base, -0.26, 1.25, -0.25, 1.25), box(0.08, 0.08, 0.09, C.deep, -0.08, 1.25, -0.48)],
+    tank: [cyl(0.13, 0.34, C.metal, 0, 1.22, 0.25, 0, 0, 14), cyl(0.137, 0.035, C.deep, 0, 1.4, 0.25, 0, 0, 14), cyl(0.137, 0.035, C.deep, 0, 1.04, 0.25, 0, 0, 14), box(0.12, 0.2, 0.08, C.joint, 0, 1.22, 0.12)], // foam-agent tank on the back
+    launcher: [cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), box(0.07, 0.11, 0.62, C.deep, 0.12, 1.25, -0.45), box(0.05, 0.05, 0.2, C.panel, 0.12, 1.31, -0.5),
+      cyl(0.03, 0.12, C.metal, 0.12, 1.25, -0.8, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10)], // hose + foam launcher
+    leg: [
+      box(0.13, 0.36, 0.15, paint, 0, -0.18, 0),                 // thigh (team colour)
+      box(0.03, 0.22, 0.01, paint, 0, -0.18, -0.08),             // team stripe
+      box(0.14, 0.08, 0.16, C.panel, 0, -0.39, -0.01),           // knee
+      box(0.1, 0.34, 0.12, C.base, 0, -0.57, 0.02),              // shin
+      box(0.06, 0.2, 0.05, C.joint, 0, -0.55, 0.09),             // calf piston
+      box(0.14, 0.07, 0.27, C.deep, 0, -0.765, -0.04),           // foot
+    ],
+    glowHead: [box(0.13, 0.028, 0.02, glowC, 0, 1.645, -0.168), box(0.012, 0.028, 0.2, glowC, 0.1, 1.66, 0.01), box(0.012, 0.028, 0.2, glowC, -0.1, 1.66, 0.01)], // visor slit + head side lines
+    glowChest: [box(0.03, 0.17, 0.012, glowC, 0.13, 1.28, -0.178, -0.12), box(0.03, 0.17, 0.012, glowC, -0.13, 1.28, -0.178, -0.12)],
+    glowShoulders: [box(0.16, 0.025, 0.012, glowC, 0.31, 1.38, -0.125), box(0.16, 0.025, 0.012, glowC, -0.31, 1.38, -0.125)],
+    glowTank: [box(0.3, 0.05, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.05, 0.012, glowC, 0, 1.1, 0.385), cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 14)], // back of the tank + yellow foam window
+    glowLauncher: [cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10)], // launcher canister window
+  };
+}
 /** mate = 1 for my team (blue), 0 for enemies (red). Geometry is shared by every robot of that side. */
 export function robotGeo(mate: number): RobotGeo {
   if (cache[mate]) return cache[mate]!;
-  const paint = TEAM_PAINT[mate], glowC = TEAM[mate];
-  const body = mergeGeometries([
-    box(0.34, 0.13, 0.22, C.deep, 0, 0.86, 0),                 // pelvis
-    box(0.15, 0.16, 0.13, C.joint, 0, 0.99, 0.01),             // spine
-    box(0.3, 0.12, 0.2, C.base, 0, 1.08, -0.01),               // abdomen
-    box(0.46, 0.25, 0.27, paint, 0, 1.27, 0),                  // chest (team colour)
-    box(0.38, 0.17, 0.05, paint, 0, 1.29, -0.15, -0.12),      // chest plate
-    box(0.2, 0.06, 0.05, paint, 0, 1.17, -0.14),               // team plate
-    box(0.17, 0.12, 0.24, paint, 0.31, 1.38, 0, 0, 0, -0.25),  // shoulders (team colour)
-    box(0.17, 0.12, 0.24, paint, -0.31, 1.38, 0, 0, 0, 0.25),
-    cyl(0.05, 0.1, C.joint, 0, 1.46, 0),                       // neck
-    box(0.19, 0.24, 0.27, paint, 0, 1.62, 0.01),               // narrow, long head (team colour)
-    box(0.15, 0.15, 0.06, C.deep, 0, 1.6, -0.135),             // face plate
-    box(0.05, 0.06, 0.3, C.panel, 0, 1.76, 0.02),              // crest
-    cyl(0.008, 0.16, C.metal, 0.08, 1.82, 0.08),               // antenna
-    // arms holding the launcher
-    box(0.1, 0.42, 0.11, C.base, 0.3, 1.18, -0.12, 1.1), box(0.08, 0.08, 0.09, C.deep, 0.22, 1.2, -0.33),
-    box(0.1, 0.46, 0.11, C.base, -0.26, 1.25, -0.25, 1.25), box(0.08, 0.08, 0.09, C.deep, -0.08, 1.25, -0.48),
-    // foam-agent tank on the back
-    cyl(0.13, 0.34, C.metal, 0, 1.22, 0.25, 0, 0, 14), cyl(0.137, 0.035, C.deep, 0, 1.4, 0.25, 0, 0, 14), cyl(0.137, 0.035, C.deep, 0, 1.04, 0.25, 0, 0, 14),
-    box(0.12, 0.2, 0.08, C.joint, 0, 1.22, 0.12),
-    cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), // hose to the launcher
-    // foam launcher
-    box(0.07, 0.11, 0.62, C.deep, 0.12, 1.25, -0.45), box(0.05, 0.05, 0.2, C.panel, 0.12, 1.31, -0.5),
-    cyl(0.03, 0.12, C.metal, 0.12, 1.25, -0.8, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10),
-  ]);
-  const leg = mergeGeometries([
-    box(0.13, 0.36, 0.15, paint, 0, -0.18, 0),                 // thigh (team colour)
-    box(0.03, 0.22, 0.01, paint, 0, -0.18, -0.08),             // team stripe
-    box(0.14, 0.08, 0.16, C.panel, 0, -0.39, -0.01),           // knee
-    box(0.1, 0.34, 0.12, C.base, 0, -0.57, 0.02),              // shin
-    box(0.06, 0.2, 0.05, C.joint, 0, -0.55, 0.09),             // calf piston
-    box(0.14, 0.07, 0.27, C.deep, 0, -0.765, -0.04),           // foot
-  ]);
-  const glow = mergeGeometries([
-    box(0.13, 0.028, 0.02, glowC, 0, 1.645, -0.168),          // visor slit
-    box(0.012, 0.028, 0.2, glowC, 0.1, 1.66, 0.01), box(0.012, 0.028, 0.2, glowC, -0.1, 1.66, 0.01), // head side lines
-    box(0.03, 0.17, 0.012, glowC, 0.13, 1.28, -0.178, -0.12), box(0.03, 0.17, 0.012, glowC, -0.13, 1.28, -0.178, -0.12), // chest strips
-    box(0.16, 0.025, 0.012, glowC, 0.31, 1.38, -0.125), box(0.16, 0.025, 0.012, glowC, -0.31, 1.38, -0.125),
-    box(0.3, 0.05, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.05, 0.012, glowC, 0, 1.1, 0.385), // back of the tank: readable from behind
-    cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 14),      // tank window: yellow foam inside
-    cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10), // launcher canister window
-  ]);
+  const L = partLists(mate);
+  const body = mergeGeometries([...L.core, ...L.chest, ...L.shoulderR, ...L.shoulderL, ...L.head, ...L.armR, ...L.armL, ...L.tank, ...L.launcher]);
+  const leg = mergeGeometries(L.leg);
+  const glow = mergeGeometries([...L.glowHead, ...L.glowChest, ...L.glowShoulders, ...L.glowTank, ...L.glowLauncher]);
   return (cache[mate] = { body, leg, glow });
+}
+export function robotParts(mate: number): RobotParts {
+  if (partCache[mate]) return partCache[mate]!;
+  const L = partLists(mate) as Record<string, THREE.BufferGeometry[]>;
+  const o: Record<string, THREE.BufferGeometry> = {};
+  for (const k of Object.keys(L)) o[k] = mergeGeometries(L[k]);
+  return (partCache[mate] = o as unknown as RobotParts);
 }
 export const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 

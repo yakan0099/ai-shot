@@ -1,7 +1,7 @@
 import { NADE_FUSE, TICK_MS } from '../shared/constants';
 import { copyInto, copyState, Input, NadeState, newState, PState, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
-  EV_KILL, decodeS2C, encodeHello, encodeInputs, encodePing, GameEvent, PlayerSnap, quantizeInput, RosterEntry, S_PONG, S_ROSTER, S_SNAP, S_WELCOME, SelfSnap, Snapshot,
+  EV_KILL, decodeS2C, encodeChoice, encodeHello, encodeInputs, encodePing, GameEvent, PlayerSnap, quantizeInput, RosterEntry, S_PONG, S_ROSTER, S_SNAP, S_WELCOME, SelfSnap, Snapshot,
 } from '../shared/protocol';
 
 export interface Transport {
@@ -148,6 +148,8 @@ export class ClientNet {
   }
 
   /** Run one fixed 60Hz client tick: sample input, predict, send. Returns true if the local weapon fired. */
+  /** respawn choice during the window after a loss (robot / drone) */
+  sendChoice(drone: boolean) { this.transport.send(encodeChoice(drone)); }
   tickInput(buttons: number, yaw: number, pitch: number): boolean {
     const now = this.now();
     if (now - this.lastPing > 1000) { this.lastPing = now; this.transport.send(encodePing(now)); }

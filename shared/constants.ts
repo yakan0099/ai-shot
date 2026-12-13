@@ -29,11 +29,16 @@ export const BREAK_TICKS = 300;
 /** foam that has not hardened dissolves: 4s after the last hit, one stack per second */
 export const FOAM_DECAY_DELAY = 240;
 export const FOAM_DECAY_EVERY = 60;
-export const RESPAWN_TICKS = 180; // 3s: room for the death sequence
-/** the landing spot is picked this many ticks before a robot respawns so the client can play the drop-in (assembled in a carrier, falls, lands) inside the existing wait */
-export const DEPLOY_TICKS = 96; // 1.6s
-/** same for a drone launch (shorter: drones respawn after 2s) */
-export const DEPLOY_DRONE_TICKS = 60;
+/** after a loss: 3s to choose how to come back (robot, if a spare is left, or drone) */
+export const CHOICE_TICKS = 180;
+/** drop-in after the choice: assembled in the carrier bay, drops through the hatch, lands (user: 10s) */
+export const DEPLOY_TICKS = 600;
+/** drone launch after the choice: shorter, the quick way back */
+export const DEPLOY_DRONE_TICKS = 240;
+/** the landing spot is picked this long before touchdown (late enough to dodge enemies, early enough for the hatch shot) */
+export const DEPLOY_PICK_TICKS = 300;
+/** total wait after a loss: choice + drop-in (robot) / choice + launch (drone) */
+export const RESPAWN_TICKS = CHOICE_TICKS + DEPLOY_TICKS;
 export const MAX_REWIND_TICKS = 30; // 500ms
 export const WEAPON_RANGE = 200;
 /** extra hitbox margin for human shooters (aim forgiveness; no recoil/spread exists) */
@@ -65,7 +70,7 @@ export const DRONE_HEIGHT = 0.4;
 export const DRONE_EYE = 0.2;
 export const DRONE_CEIL = 14;       // flight ceiling (m)
 export const DRONE_RAM_R = 0.8;     // ramming reach from the drone's centre to a robot's hull
-export const DRONE_RESPAWN_TICKS = 120;
+export const DRONE_RESPAWN_TICKS = CHOICE_TICKS + DEPLOY_DRONE_TICKS;
 export const DRONE_SPAWN_Y = 3;
 
 // ---- foam grenade: area burst = 5 foam hits (instant hardening) on every enemy in range ----

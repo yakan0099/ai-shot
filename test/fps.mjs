@@ -14,7 +14,7 @@ await p.addInitScript(() => {
 p.on('pageerror', e => console.log('PAGEERROR', e.message));
 await p.goto(url); if (await p.$('#ping')) await p.selectOption('#ping', '0').catch(() => {});
 await p.click('#play');
-await p.waitForTimeout(6700) /* + drop-in at match start */;
+await p.waitForTimeout(15400) /* + drop-in at match start (10s) */;
 await p.evaluate(() => { window.__ft = []; let l = performance.now(); const f = () => { const n = performance.now(); window.__ft.push(n - l); l = n; requestAnimationFrame(f); }; requestAnimationFrame(f); window.__measure = true; });
 if (!mobile) { await p.mouse.move(640, 360); await p.mouse.down(); await p.keyboard.down('d'); }
 await p.waitForTimeout(8000);

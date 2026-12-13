@@ -1,8 +1,8 @@
 // Headless rules check for the sticky-foam combat (server + shared physics only).
-import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, RESPAWN_TICKS } from '../shared/constants';
+import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, CHOICE_TICKS } from '../shared/constants';
 import { TEAM_SPAWNS } from '../shared/map';
 import { applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
-import { EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C } from '../shared/protocol';
+import { EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C, encodeChoice } from '../shared/protocol';
 import { Game } from '../server/game';
 
 let fails = 0;
@@ -76,12 +76,12 @@ const X0 = -26, Z0 = -16; // open ground on the map
   for (let i = 0; i < DEPLOY_TICKS; i++) g.step();
   ok(A.alive && V.alive && W.alive, `players land after exactly ${DEPLOY_TICKS} ticks`);
   V.protect = W.protect = 0; V.state = newState(5 + X0, 0, 0 + Z0); W.state = newState(5 + X0, 0, 2.5 + Z0);
-  A.out = true; A.state = newState(0 + X0, 1, 0 + Z0); A.state.drone = 1;
+  A.out = true; A.lives = 0; A.state = newState(0 + X0, 1, 0 + Z0); A.state.drone = 1;
   for (let i = 1; i < 60; i++) { A.queue.push({ seq: i, buttons: BTN.FWD, yaw: -Math.PI / 2, pitch: 0, viewTick: g.tick }); V.protect = W.protect = 0; g.step(); if (!A.alive) break; }
   ok(!A.alive && V.state.hard > 0 && evs.some(e => e.type === EV_RAM) && evs.some(e => e.type === EV_HIT && (e.c & HIT_RAM)), 'drone ram: target hardens like a headshot, drone is spent');
   ok(g.score[0] === 0 && g.scraps.length === 0, 'spent drone leaves no wreck and no score');
   // grenade burst next to W: full foam
-  for (let i = 0; i < 200; i++) { g.step(); if (A.alive) break; }
+  for (let i = 0; i < 600; i++) { g.step(); if (A.alive) break; }
   ok(A.alive && A.state.drone === 1, 'no spare robot: respawns as a drone again');
   A.out = false; A.state = newState(5 + X0, 0, -3 + Z0); A.state.nades = 2; A.yaw = 0;
   const q = A.lastSeq; for (let i = 1; i < 6; i++) A.queue.push({ seq: q + i, buttons: i === 1 ? BTN.NADE : 0, yaw: Math.PI, pitch: -0.6, viewTick: g.tick });
@@ -111,29 +111,40 @@ const X0 = -26, Z0 = -16; // open ground on the map
   console.log('15 min:', JSON.stringify(c), ws.join(' | '), 'avg tick', (ms / 54000).toFixed(3), 'ms');
   ok(c.droneSeen > 0 && c.ram > 0, 'bots fly drones and ram'); ok(c.nade > 0 && c.nadeHit > 0, 'bots throw grenades that land'); ok(c.droneKill > 0, 'drones get shot down'); ok(c.wins > 0, 'rounds still end');
 }
-// 12. drop-in: the landing spot is announced DEPLOY_TICKS before the respawn, used exactly, and the wait is not longer
+// 12. respawn: 3s robot/drone choice, then the drop-in (10s robot / 4s drone); landing spot announced DEPLOY_PICK_TICKS before touchdown
 { const g = new Game(); g.fillBots(); let last: any = null;
   const id = g.addPlayer('me', false, (b) => { const m = decodeS2C(b); if (m && m.t === 11) last = m.snap.self; }, 0);
   const P = g.players.get(id)!;
-  g.step(); ok(!!last && !last.alive && last.spawn > 0, 'join: landing spot known on the first snapshot');
-  for (let i = 0; i < DEPLOY_TICKS + 2 && !P.alive; i++) g.step();
-  const sp = TEAM_SPAWNS[0]; ok(P.alive && sp.some(s => s[0] === P.state.x && s[2] === P.state.z), 'lands on a team spawn');
-  // a robot death: no spot announced early, spot announced at DEPLOY_TICKS, total wait = RESPAWN_TICKS
-  (g as any).kill(null, P); let ticks = 0, firstSpot = -1, spot = 0;
-  while (!P.alive && ticks < 400) { g.step(); ticks++; if (last && !last.alive && last.spawn && firstSpot < 0) { firstSpot = ticks; spot = last.spawn; } }
-  ok(ticks === RESPAWN_TICKS, `respawn wait unchanged (${ticks} ticks)`);
-  ok(firstSpot === RESPAWN_TICKS - DEPLOY_TICKS + 1, `spot announced ${RESPAWN_TICKS - firstSpot + 1} ticks before landing`);
-  ok(P.state.x === sp[spot - 1][0] && P.state.z === sp[spot - 1][2], 'lands exactly on the announced spot');
-  // drone launch uses the short variant
-  P.lives = 0; (g as any).kill(null, P); ticks = 0; firstSpot = -1;
-  while (!P.alive && ticks < 400) { g.step(); ticks++; if (last && !last.alive && last.spawn && firstSpot < 0) { firstSpot = ticks; spot = last.spawn; } }
-  ok(P.state.drone === 1 && P.alive && P.state.x === sp[spot - 1][0], 'drone launches toward its announced spot');
-  ok(ticks - firstSpot + 1 === DEPLOY_DRONE_TICKS, 'drone launch window = DEPLOY_DRONE_TICKS');
-  // round reset: everyone drops in together
+  g.step(); ok(!!last && !last.alive && last.choice === 0 && last.respawn > 0, 'join: drop-in right away (no choice at the start)');
+  let n = 1; while (!P.alive && n < 2000) { g.step(); n++; }
+  const sp = TEAM_SPAWNS[0]; ok(P.alive && n === DEPLOY_TICKS && sp.some(s => s[0] === P.state.x && s[2] === P.state.z), `join: lands on a team spawn after ${n} ticks`);
+  const run = (pickDrone: boolean | null) => {
+    (g as any).kill(null, P); let ticks = 0, firstSpot = -1, spot = 0, choiceSeen = 0, chosenAt = -1;
+    while (!P.alive && ticks < 2000) {
+      if (ticks === 30 && pickDrone !== null) g.onMessage(id, encodeChoice(pickDrone));
+      g.step(); ticks++;
+      if (last && last.choice > 0) choiceSeen = ticks;
+      if (last && !last.alive && last.choice === 0 && chosenAt < 0) chosenAt = ticks;
+      if (last && !last.alive && last.spawn && firstSpot < 0) { firstSpot = ticks; spot = last.spawn; }
+    }
+    return { ticks, firstSpot, spot, choiceSeen, chosenAt };
+  };
+  const lives0 = P.lives;
+  let r = run(null);
+  ok(r.chosenAt === CHOICE_TICKS && r.ticks === CHOICE_TICKS + DEPLOY_TICKS, `robot (default): choice ${r.chosenAt} ticks, back after ${r.ticks} ticks`);
+  ok(P.lives === lives0 - 1 && !P.state.drone, 'robot uses one spare');
+  ok(r.ticks - r.firstSpot + 1 === DEPLOY_PICK_TICKS, `spot announced ${r.ticks - r.firstSpot + 1} ticks before landing`);
+  ok(P.state.x === sp[r.spot - 1][0] && P.state.z === sp[r.spot - 1][2], 'lands exactly on the announced spot');
+  r = run(true);
+  ok(P.state.drone === 1 && r.ticks === CHOICE_TICKS + DEPLOY_DRONE_TICKS && P.lives === lives0 - 1, `drone chosen: back after ${r.ticks} ticks, spare kept`);
+  ok(P.state.x === sp[r.spot - 1][0], 'drone launches toward its announced spot');
+  P.lives = 0; r = run(false);
+  ok(P.state.drone === 1, 'no spare: robot cannot be chosen, comes back as a drone');
+  // round reset: everyone drops in together, no choice
   g.winner = 1; g.roundTimer = 1; g.step();
-  ok([...g.players.values()].every(q => !q.alive), 'new round: everyone drops in');
+  ok([...g.players.values()].every(q => !q.alive && q.choice === 0), 'new round: everyone drops in');
   for (let i = 0; i < DEPLOY_TICKS; i++) g.step();
-  ok([...g.players.values()].every(q => q.alive), 'new round: everyone lands together');
+  ok([...g.players.values()].every(q => q.alive && !q.state.drone), 'new round: everyone lands together as robots');
   const spots = [0, 1].map(t => new Set([...g.players.values()].filter(q => q.team === t).map(q => `${q.state.x},${q.state.z}`)).size);
   ok(spots.every((n, t) => n === g.teamCount(t)), `no two teammates on the same spot (${spots.join(',')})`);
 }
