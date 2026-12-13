@@ -7,7 +7,7 @@ import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, NadeState, newState, PState, raycastMap, rayPlayer, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
-  C_CHOICE, C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_DRONE, NadeSnap, Scrap,
+  C_CHOICE, C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, NadeSnap, Scrap,
   GameEvent, HIT_HARDEN, PF_FROZEN, PF_HARD, PF_READY, PlayerSnap, quantizeInput,
 } from '../shared/protocol';
 import { BotBrain } from './bot';
@@ -224,7 +224,7 @@ export class Game {
         if (p.state.drone && p.alive) { this.droneCheck(p); if (!p.alive) break; }
       }
       // a client that stops sending (hidden tab, stall) still hardens on time: no frozen-forever statues
-      if (n === 0 && p.alive && ++p.starve > 30) { foamTick(p.state, 0); if (p.state.drone && p.state.frozen > 90) this.kill(this.players.get(p.downBy) ?? null, p); } else if (n) p.starve = 0;
+      if (n === 0 && p.alive && ++p.starve > 30) { foamTick(p.state, 0); if (p.state.drone && p.state.frozen > 90) this.crash(p); } else if (n) p.starve = 0;
       if (p.protect > 0) p.protect--;
       if (!p.alive) {
         // pick the landing spot early: the client plays the drop-in toward it during the rest of the wait
@@ -330,7 +330,7 @@ export class Game {
   }
 
   /** Destroy v (k = who gets the credit). Robots leave a wreck and count for the team score; drones do neither. */
-  private kill(k: SPlayer | null, v: SPlayer) {
+  private kill(k: SPlayer | null, v: SPlayer, flags = 0) {
     if (!v.alive) return;
     const drone = !!v.state.drone;
     this.down(v);
@@ -352,14 +352,17 @@ export class Game {
         if ((this.score[scorer] >= SCORE_TO_WIN || wiped) && !this.winner) { this.winner = scorer + 1; this.roundTimer = ROUND_END_TICKS; }
       }
     }
-    this.pendingEvents.push({ type: EV_KILL, a: k ? k.id : v.id, b: v.id, c: (v.frozeHead && !drone ? 1 : 0) | (drone ? KILL_DRONE : 0) });
+    this.pendingEvents.push({ type: EV_KILL, a: k ? k.id : v.id, b: v.id, c: (v.frozeHead && !drone ? 1 : 0) | (drone ? KILL_DRONE : 0) | flags });
     v.state.vx = v.state.vz = 0; v.state.foam = v.state.hard = v.state.frozen = v.state.foamT = 0; v.frozeHead = false;
   }
 
   /** drone: crash after being shot down, or slam into an enemy robot (= a headshot's worth of foam) and burst */
   private droneCheck(p: SPlayer) {
     const s = p.state;
-    if (s.frozen > 0) { if (s.onGround || s.frozen > 240) this.kill(this.players.get(p.downBy) ?? null, p); return; }
+    if (s.frozen > 0) {
+      if (s.onGround || s.frozen > 240) this.crash(p);
+      return;
+    }
     if (this.winner || s.build > 0) return;
     const cx = s.x, cy = s.y + DRONE_HEIGHT / 2, cz = s.z;
     const latest = this.tick - 1, vt = Math.max(latest - MAX_REWIND_TICKS, Math.min(latest, p.viewTick));
@@ -389,9 +392,16 @@ export class Game {
     }
   }
 
+  /** a downed drone hits the ground: it bursts like a foam grenade (same radius, 5 foam to enemies in the open; the shooter gets the drone kill, the pilot the blast) */
+  private crash(p: SPlayer) {
+    const s = p.state, x = s.x, y = s.y, z = s.z;
+    this.kill(this.players.get(p.downBy) ?? null, p, KILL_CRASH);
+    this.burst({ id: 0, owner: p.id, team: p.team, st: { x, y, z, vx: 0, vy: 0, vz: 0, t: 0 } }, false);
+  }
+
   /** grenade burst: every enemy in range with a clear line gets a full load of foam (5 hits: instant hardening) */
-  private burst(g: { id: number; owner: number; team: number; st: NadeState }) {
-    this.pendingEvents.push({ type: EV_NADE, a: g.owner, b: g.id, c: 0 });
+  private burst(g: { id: number; owner: number; team: number; st: NadeState }, ev = true) {
+    if (ev) this.pendingEvents.push({ type: EV_NADE, a: g.owner, b: g.id, c: 0 });
     if (this.winner) return;
     const k = this.players.get(g.owner) ?? null;
     const o = [g.st.x, g.st.y + 0.05, g.st.z];

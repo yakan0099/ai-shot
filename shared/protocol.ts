@@ -10,6 +10,8 @@ export const EV_RAM = 5, EV_NADE = 6;
 export const EV_BUILT = 7;
 /** EV_KILL c bits: 1 = froze from a headshot, 2 = the victim was a drone (no score) */
 export const KILL_DRONE = 2;
+/** a downed drone burst on the ground: foam-grenade blast at its spot (same radius, 5 foam) */
+export const KILL_CRASH = 4;
 export const HIT_HEAD = 1, HIT_HARDEN = 16, HIT_RAM = 32, HIT_DOWN = 64, HIT_NADE = 128;
 export const hitStacks = (c: number) => (c >> 1) & 7;
 /** packed remote foam byte (PlayerSnap.foam) */
