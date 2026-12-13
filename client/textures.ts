@@ -85,7 +85,7 @@ export function flashTex() {
 // ---------------------------------------------------------------- PBR surface sets (albedo + normal + roughness)
 // Drawn procedurally at load (no downloads): an albedo canvas, a height canvas (grey 128 = flush, darker = recessed)
 // turned into a normal map, and a roughness canvas (white = rough). One set per surface kind, shared by every map.
-export interface PbrSet { map: THREE.Texture; normalMap: THREE.Texture | null; roughnessMap: THREE.Texture | null; }
+export interface PbrSet { map: THREE.Texture; normalMap: THREE.Texture | null; roughnessMap: THREE.Texture | null; emissiveMap?: THREE.Texture; }
 type Ctx = CanvasRenderingContext2D;
 function pbrTex(size: number, seed: number, normals: boolean, strength: number, draw: (a: Ctx, h: Ctx, ro: Ctx, r: () => number) => void): PbrSet {
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
@@ -173,7 +173,7 @@ export function steelSet(normals: boolean) {
 /** crates: armoured cargo pods with corrugated sides, a frame and stencilled markings. One tile = 2 m (the whole side). */
 export function cargoSet(normals: boolean, hue = 205) {
   return pbrTex(512, 9 + hue, normals, 3.2, (a, h, ro, r) => {
-    a.fillStyle = `hsl(${hue},16%,37%)`; a.fillRect(0, 0, 512, 512);
+    a.fillStyle = hue < 0 ? '#8e8e8e' : `hsl(${hue},16%,37%)`; a.fillRect(0, 0, 512, 512); // hue < 0: neutral grey, tinted per box
     for (let x = 24; x < 488; x += 22) { // corrugation ribs
       const gr = h.createLinearGradient(x, 0, x + 22, 0); gr.addColorStop(0, '#606060'); gr.addColorStop(0.5, '#b0b0b0'); gr.addColorStop(1, '#606060'); h.fillStyle = gr; h.fillRect(x, 24, 22, 464);
       a.fillStyle = `rgba(255,255,255,${0.02 + r() * 0.03})`; a.fillRect(x + 6, 24, 8, 464);
@@ -181,7 +181,7 @@ export function cargoSet(normals: boolean, hue = 205) {
     speckle(a, r, 512, 8000, 'rgba(0,0,0,A)', 0.18); blot(a, r, 512, 12, 'rgba(70,50,30,A)', 0.15, 10, 40); // rust/dirt
     for (let i = 0; i < 80; i++) { a.fillStyle = `rgba(160,165,170,${r() * 0.25})`; a.fillRect(r() * 512, r() * 512, 1 + r() * 10, 1 + r() * 2); }
     speckle(ro, r, 512, 5000, 'rgba(255,255,255,A)', 0.2);
-    a.fillStyle = `hsl(${hue},12%,26%)`; h.fillStyle = '#d0d0d0';
+    a.fillStyle = hue < 0 ? '#5a5a5a' : `hsl(${hue},12%,26%)`; h.fillStyle = '#d0d0d0';
     for (const g of [a, h]) { g.fillRect(0, 0, 512, 24); g.fillRect(0, 488, 512, 24); g.fillRect(0, 0, 24, 512); g.fillRect(488, 0, 24, 512); }
     a.fillStyle = 'rgba(230,230,220,.55)'; a.font = 'bold 44px monospace'; a.fillText(`AX-${10 + Math.floor(r() * 89)}`, 60, 110);
     a.fillStyle = 'rgba(220,170,40,.7)'; a.fillRect(60, 124, 120, 10);
@@ -211,4 +211,43 @@ export function facadeTex() {
   a.globalCompositeOperation = 'lighter'; a.drawImage(e, 0, 0); a.globalCompositeOperation = 'source-over';
   const x = new THREE.CanvasTexture(c); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 4;
   return x;
+}
+
+/** apartment / office facades: concrete frame, 2 m window bays (dark glass, some shattered, a few lit), one floor = 4 m tile.
+ *  Lit windows go into an emissive map so they glow at dusk and night. */
+export function buildingSet(normals: boolean) {
+  const em = document.createElement('canvas'); em.width = em.height = 512; const e = em.getContext('2d')!; e.fillStyle = '#000'; e.fillRect(0, 0, 512, 512);
+  const set = pbrTex(512, 61, normals, 2.6, (a, h, ro, r) => {
+    a.fillStyle = '#7d7871'; a.fillRect(0, 0, 512, 512);
+    speckle(a, r, 512, 9000, 'rgba(0,0,0,A)', 0.14); blot(a, r, 512, 14, 'rgba(40,35,30,A)', 0.14, 20, 70);
+    for (let i = 0; i < 50; i++) { const x = r() * 512, l = 60 + r() * 250; const gr = a.createLinearGradient(0, 0, 0, l); gr.addColorStop(0, 'rgba(30,26,22,.22)'); gr.addColorStop(1, 'rgba(30,26,22,0)'); a.fillStyle = gr; a.fillRect(x, 0, 2 + r() * 5, l); }
+    speckle(h, r, 512, 6000, 'rgba(0,0,0,A)', 0.25, 2);
+    a.fillStyle = 'rgba(35,32,30,.8)'; h.fillStyle = '#585858'; a.fillRect(0, 0, 512, 14); h.fillRect(0, 0, 512, 14); // floor slab line
+    for (const x0 of [0, 256]) {
+      const x = x0 + 44, y = 80, w = 168, hh = 230, v = r();
+      h.fillStyle = '#2a2a2a'; h.fillRect(x - 8, y - 8, w + 16, hh + 16); h.fillStyle = '#404040'; h.fillRect(x, y, w, hh);
+      a.fillStyle = '#3e3a36'; a.fillRect(x - 8, y - 8, w + 16, hh + 16); // recessed frame
+      if (v < 0.22) { a.fillStyle = '#0c0d0f'; a.fillRect(x, y, w, hh); ro.fillStyle = '#ffffff'; ro.fillRect(x, y, w, hh); } // blown out: black hole
+      else {
+        const gr = a.createLinearGradient(x, y, x + w, y + hh); gr.addColorStop(0, '#2b3644'); gr.addColorStop(1, '#151a22'); a.fillStyle = gr; a.fillRect(x, y, w, hh);
+        ro.fillStyle = '#202020'; ro.fillRect(x, y, w, hh); // glass is glossy
+        a.fillStyle = '#3e3a36'; a.fillRect(x + w / 2 - 3, y, 6, hh); a.fillRect(x, y + 90, w, 6); // mullions
+        if (v > 0.8) { e.fillStyle = r() < 0.5 ? 'rgba(255,190,120,0.85)' : 'rgba(170,210,255,0.7)'; e.fillRect(x, y, w / 2 - 3, hh); }
+        if (v > 0.5 && v < 0.6) { a.fillStyle = 'rgba(200,210,220,.25)'; a.beginPath(); a.moveTo(x + 20, y + 20); a.lineTo(x + 90, y + 130); a.lineTo(x + 30, y + 200); a.fill(); } // cracked pane
+      }
+      a.fillStyle = '#5c5751'; a.fillRect(x - 12, y + hh + 8, w + 24, 12); h.fillStyle = '#b0b0b0'; h.fillRect(x - 12, y + hh + 8, w + 24, 12); // sill
+    }
+  });
+  const t = new THREE.CanvasTexture(em); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  set.emissiveMap = t; return set;
+}
+/** wrecked cars: neutral paint (tinted per car), dirt, rust and scorch marks */
+export function carSet(normals: boolean) {
+  return pbrTex(256, 71, normals, 2.4, (a, h, ro, r) => {
+    a.fillStyle = '#bfbfbf'; a.fillRect(0, 0, 256, 256);
+    blot(a, r, 256, 18, 'rgba(110,60,25,A)', 0.4, 4, 22); blot(a, r, 256, 8, 'rgba(15,12,10,A)', 0.5, 10, 40);
+    speckle(a, r, 256, 4000, 'rgba(0,0,0,A)', 0.2); speckle(h, r, 256, 3000, 'rgba(0,0,0,A)', 0.4, 3); blot(h, r, 256, 10, 'rgba(0,0,0,A)', 0.3, 6, 24); // dents
+    ro.fillStyle = '#707070'; ro.fillRect(0, 0, 256, 256); blot(ro, r, 256, 18, 'rgba(255,255,255,A)', 0.5, 4, 22);
+    a.fillStyle = 'rgba(20,20,22,.8)'; a.fillRect(0, 200, 256, 56); // dark lower trim / wheel arches
+  });
 }

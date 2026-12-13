@@ -1,5 +1,5 @@
 import { BTN, DRONE_EYE, EYE_HEIGHT, NADE_GRAV, NADE_R, NADE_SPEED } from '../shared/constants';
-import { MAP_HALF } from '../shared/map';
+import { currentMap, MAP_HALF } from '../shared/map';
 import { breakReady, Input, raycastMap } from '../shared/physics';
 import type { Game, SPlayer } from './game';
 
@@ -136,7 +136,10 @@ export class BotBrain {
       for (const c of g.scraps) { const d = Math.hypot(c.x - s.x, c.z - s.z); if (d < sd) { sd = d; sc = c; } }
       if (sc) { this.wx = sc.x; this.wz = sc.z; this.wanderT = 60; }
       else if (--this.wanderT <= 0 || Math.hypot(this.wx - s.x, this.wz - s.z) < 2) {
-        this.wx = (Math.random() * 2 - 1) * (MAP_HALF - 4); this.wz = (Math.random() * 2 - 1) * (MAP_HALF - 4); this.wanderT = 400;
+        const nav = currentMap().nav; // open spots of this arena (random points could be inside a building)
+        if (nav.length) { const q = nav[Math.floor(Math.random() * nav.length)]; this.wx = q[0] + (Math.random() - 0.5) * 3; this.wz = q[1] + (Math.random() - 0.5) * 3; }
+        else { this.wx = (Math.random() * 2 - 1) * (MAP_HALF - 4); this.wz = (Math.random() * 2 - 1) * (MAP_HALF - 4); }
+        this.wanderT = 400;
       }
       const want = Math.atan2(-(this.wx - s.x), -(this.wz - s.z));
       yaw += Math.max(-0.08, Math.min(0.08, angDiff(want, yaw)));

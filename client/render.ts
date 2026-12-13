@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AIM_PAD, EYE_HEIGHT, WEAPON_RANGE } from '../shared/constants';
-import { MAP_BOXES } from '../shared/map';
+import { currentMap, MAP_BOXES, useMap } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 import { flashTex, radialTex } from './textures';
-import { buildWorld } from './world';
+import { buildWorld, disposeWorld, THEMES, World } from './world';
 import { settings } from './settings';
 import { droneGeo, robotMaterial, FoamFx, FoamView, glowMat, newFoamView, RECYCLE, robotGeo, scrapGeo, teamBadge, vmFoam } from './robot';
 import { BUILD_TICKS, NADE_R } from '../shared/constants';
@@ -94,8 +94,9 @@ export class Renderer {
     //  phone/tablet: PBR robots + reflections, cheaper Lambert surfaces with baked contact shadows (the floor fills the screen)
     //  'low': Lambert everywhere, no reflections
     this.pbr = settings.quality !== 'low' && !/gfx=low/.test(location.search); // ?gfx=low: software-GPU test runs
-    const w = buildWorld(this.scene, r, MAP_BOXES, { mobile, pbr: this.pbr && (!mobile || settings.quality === 'high'), env: this.pbr, shadows: !mobile, time: this.skyTime });
-    this.zones = w.zones; this.envTex = w.envTex;
+    this.worldOpts = { mobile, pbr: this.pbr && (!mobile || settings.quality === 'high'), env: this.pbr, shadows: !mobile, time: this.skyTime };
+    this.world = buildWorld(this.scene, r, MAP_BOXES, { ...this.worldOpts, theme: THEMES[currentMap().theme] });
+    this.zones = this.world.zones; this.envTex = this.world.envTex; this.builtMap = currentMap().id;
     this.playerMat = robotMaterial(this.pbr);
     // sparks
     const N = 240;
@@ -205,6 +206,21 @@ export class Renderer {
   private playerMat!: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial;
   /** physically based materials (every quality but 'low') */
   pbr = true; private envTex: THREE.Texture | null = null;
+  private world!: World; private builtMap = -1; private worldOpts!: Omit<Parameters<typeof buildWorld>[3], 'theme'>;
+  get worldPbr() { return this.worldOpts.pbr; }
+  /** frame-rate fallback: rebuild the arena with the cheap surfaces (no normal/roughness maps, Lambert) */
+  cheapWorld() { this.worldOpts.pbr = false; this.setMap(currentMap().id, true); }
+  /** the arena changed (new round / joined a room on another map): rebuild the world look for the shared MAP_BOXES */
+  setMap(id: number, force = false) {
+    if (!force && id === this.builtMap) return;
+    useMap(id); this.builtMap = id;
+    this.scene.remove(this.world.root); disposeWorld(this.world);
+    this.world = buildWorld(this.scene, this.renderer, MAP_BOXES, { ...this.worldOpts, theme: THEMES[currentMap().theme] });
+    this.zones = this.world.zones; this.zoneTeam = -1; this.envTex = this.world.envTex;
+    this.vmScene.environment = this.envTex;
+    for (const d of this.decals) d.visible = false; for (const m of this.splats) m.visible = false; // marks on the old walls
+    if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+  }
   private ringGeo = (() => { const g = new THREE.RingGeometry(0.62, 0.8, 36); g.rotateX(-Math.PI / 2); return g; })();
   private ringMat = [0xff3b30, 0x2f7dff].map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 }));
   // ---- wrecks ----
@@ -426,7 +442,7 @@ export class Renderer {
         const fl = frozen ? 0 : v.flinch;
         v.g.visible = true; v.g.rotation.set(-fl * 0.18, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z);
         { // level of detail: plain-box robot when it covers few pixels (distance scaled by zoom)
-          const d = this.camera.position.distanceTo(v.g.position) * this.camera.fov / this.baseFov, far = v.lod ? d > 16 : d > 18;
+          const d = this.camera.position.distanceTo(v.g.position) * this.camera.fov / this.baseFov, far = v.lod ? d > 13 : d > 15;
           if ((far ? 1 : 0) !== v.lod) { v.lod = far ? 1 : 0; const G = robotGeo(mate ? 1 : 0, v.lod); (v.g.children[0] as THREE.Mesh).geometry = G.body; (v.legL as THREE.Mesh).geometry = (v.legR as THREE.Mesh).geometry = G.leg; }
         }
         v.g.updateMatrix();

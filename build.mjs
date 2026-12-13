@@ -5,6 +5,7 @@ fs.mkdirSync('dist/public', { recursive: true });
 if (what === 'test' || what === 'all') {
   await esbuild.build({ entryPoints: ['test/sim.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/sim.mjs', logLevel: 'warning' });
   await esbuild.build({ entryPoints: ['test/foam.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/foam.mjs', logLevel: 'warning' });
+  await esbuild.build({ entryPoints: ['test/maps.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/maps.mjs', logLevel: 'warning' });
   await esbuild.build({ entryPoints: ['test/ws-test.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/ws-test.mjs', logLevel: 'warning' });
 }
 if (what === 'client' || what === 'all') {

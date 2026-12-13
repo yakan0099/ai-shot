@@ -10,7 +10,7 @@ import { Renderer } from './render';
 import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
 import { Deploy } from './deploy';
-import { TEAM_SPAWNS } from '../shared/map';
+import { currentMap, mapId, TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
 import { orientButton, applySavedOrientation } from './orient';
@@ -48,7 +48,8 @@ function localTransport(params: LinkParams, name: string, range = false) {
   const w = new Worker(URL.createObjectURL(new Blob([__WORKER_SRC__], { type: 'text/javascript' })));
   const t: Transport = { send: (b) => w.postMessage({ t: 'up', b }, [b]), onMessage: null, close() { w.terminate(); } };
   w.onmessage = (e) => t.onMessage?.(e.data as ArrayBuffer);
-  w.postMessage({ t: 'init', params, name, range });
+  const mq = /[?&]map=(\d+)/.exec(location.search); // ?map=N: fixed arena (tests); otherwise random, new arena each round
+  w.postMessage({ t: 'init', params, name, range, map: mq ? Number(mq[1]) : -1 });
   return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }), foamMe: (head: boolean) => w.postMessage({ t: 'foamme', head }), hook: (m: any) => w.postMessage(m) };
 }
 
@@ -155,13 +156,13 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }, 100);
   }
   // ---- settings (applied live) ----
-  let autoQuality = true;
+  let autoQuality = true, lowGfx = false;
   onSettings((st) => {
     input.sens = st.sens / 1000; input.touchSens = st.touchSens / 1000;
     setVolumes(st.volume, st.sfx, st.voice);
     r.baseFov = st.fov;
     $('stats').style.display = st.stats ? '' : 'none';
-    autoQuality = st.quality === 'auto';
+    autoQuality = st.quality === 'auto'; lowGfx = st.quality === 'low';
     if (st.quality === 'low') { if (r.shadows) r.disableShadows(); r.setPixelRatio(Math.min(devicePixelRatio, 0.75)); onResize(); }
     if (st.quality === 'high') { r.setPixelRatio(Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2)); onResize(); }
   });
@@ -471,6 +472,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       m.acc += mv; if (m.acc > 2.3) { m.acc = 0; const dx = q.x - me.x, dz = q.z - me.z; sfxStepAt(Math.hypot(dx, dz), -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); }
     }
   };
+  net.onMap = (id) => r.setMap(id);
   net.onRespawn = (yaw) => {
     input.yaw = yaw; input.pitch = 0; prefSent = false;
     if (dep.active) { // touchdown: control is back this very frame
@@ -676,10 +678,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       }
       if (dep.active) {
         { // captions: phase, assembly %, system check lines, countdown
-          const h = dep.hud(), key = `${h.cap}|${h.sub}|${h.lines.length}|${h.count}`;
+          const h = dep.hud(), key = `${h.cap}|${h.sub}|${h.lines.length}|${h.count}|${mapId}`;
           if (key !== cineKey) {
             cineKey = key; $('cinecap').textContent = h.cap; $('cinesub').textContent = h.sub;
-            $('cinelines').innerHTML = h.lines.map(l => `<div>${esc(l)}</div>`).join('');
+            const cm = currentMap(); // which arena this drop goes into
+            $('cinelines').innerHTML = `<div>작전 지역 · ${esc(cm.name)} (${cm.sub})</div>` + h.lines.map(l => `<div>${esc(l)}</div>`).join('');
             const c = $('cinecount'); c.textContent = h.count; c.classList.remove('pop'); if (h.count) { void c.offsetWidth; c.classList.add('pop'); }
           }
         }
@@ -758,12 +761,13 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     // and never go back above a level that already missed frames (no oscillation).
     const budget = Math.max(refreshMs(), 1000 / (input.isTouch ? 60 : 144));
     if (frameAvg > budget * 1.12) { lowT += dt; highT = 0; } else if (frameAvg < budget * 1.04) { highT += dt; lowT = 0; } else { lowT = highT = 0; }
-    if (!autoQuality || paused) { lowT = highT = 0; }
+    if (lowGfx || paused) { lowT = highT = 0; } // 'high' and 'auto' both guard the frame rate (high only starts sharper)
     if (lowT > 1000) {
       lowT = 0; frameAvg = budget;
       if (now - raisedAt < 6000) prCeil = Math.max(0.6, r.pixelRatio - 0.1); // that last step up was too much
       if (r.pixelRatio > 1) { r.setPixelRatio(Math.max(1, r.pixelRatio - 0.25)); onResize(); }
       else if (r.shadows) r.disableShadows();
+      else if (r.worldPbr) r.cheapWorld(); // physically based surfaces -> the light mobile look (robots stay PBR)
       else if (r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.1)); onResize(); }
     }
     if (highT > 4000) {
@@ -815,7 +819,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         } else myPick = null;
       }
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
-      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x · 화면 ${Math.round(1000 / refreshMs())}Hz`;
+      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x${r.shadows ? '' : ' 그림자off'}${r.worldPbr ? '' : ' 경량'} · 화면 ${Math.round(1000 / refreshMs())}Hz`;
       if (input.keys.has('Tab')) showBoard(); else $('board').style.display = 'none';
     }
   };
