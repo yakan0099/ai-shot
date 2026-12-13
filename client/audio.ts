@@ -81,6 +81,16 @@ function clamp(dest: AudioNode, t: number, v: number, pan = 0) {
   noise(dest, t + 0.07 + n * 0.03, 0.04, 0.3 * v, 'lowpass', 1200);                                    // final torque thunk
   hiss(dest, t + 0.1, 0.16, 0.05 * v, 3500);
 }
+/** geared servo whine ("eeing / jiing"): a tonal motor note that sweeps up then settles, with its gear-mesh overtone */
+function gearWhine(dest: AudioNode, t: number, vol: number) {
+  const c = ctx!, f0 = 300 + Math.random() * 60, up = 0.12, dn = 0.1, bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 4;
+  bp.frequency.setValueAtTime(f0 * 4, t); bp.frequency.linearRampToValueAtTime(f0 * 6, t + up); bp.frequency.linearRampToValueAtTime(f0 * 4.5, t + up + dn);
+  const g = c.createGain(); g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.03); g.gain.setValueAtTime(vol, t + up); g.gain.exponentialRampToValueAtTime(0.0008, t + up + dn);
+  bp.connect(g).connect(dest);
+  for (const [k, ty] of [[1, 'sawtooth'], [2.003, 'square']] as [number, OscillatorType][]) { const o = c.createOscillator(); o.type = ty;
+    o.frequency.setValueAtTime(f0 * k, t); o.frequency.linearRampToValueAtTime(f0 * 1.5 * k, t + up); o.frequency.linearRampToValueAtTime(f0 * 1.15 * k, t + up + dn);
+    o.connect(bp); o.start(t); o.stop(t + up + dn + 0.02); }
+}
 /** hydraulic hiss: pressurised air bleeding off (soft attack, airy) */
 function hiss(dest: AudioNode, t: number, dur: number, vol: number, f = 4200) {
   const c = ctx!, s = c.createBufferSource(); s.buffer = noiseBuf; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = f;
@@ -187,9 +197,8 @@ function stomp(t: number, pan: number, k: number, far: number) {
   noise(lp, t, 0.035, 0.45 * k, 'lowpass', 1300);                                   // foot plate meets the floor (tight)
   tone(heavy(pan), t, 95, 60, 0.05, 0.22 * k);                                      // short weight, damped fast
   noise(lp, t + 0.002, 0.018, 0.3 * k, 'bandpass', 3200 + Math.random() * 1500, 4);   // hard metal contact tick
-  servo(lp, t + 0.02, 520 + Math.random() * 80, 760 + Math.random() * 80, 0.13, 0.03 * k); // ankle/knee servo lifts the load
-  for (let i = 0; i < 3; i++) noise(lp, t + 0.04 + i * 0.022, 0.012, 0.1 * k, 'bandpass', 2200 + i * 500, 6); // gear train teeth
-  hiss(lp, t + 0.06, 0.12, 0.035 * k, 3800);                                          // hydraulic push
+  gearWhine(lp, t + 0.03, 0.06 * k);                                                    // "jiing": the knee/hip gear drive lifts the leg
+  if (Math.random() < 0.3) hiss(lp, t + 0.06, 0.1, 0.02 * k, 4200);                    // now and then a hydraulic bleed
 }
 let stepSide = 1;
 export function sfxStep(k = 1) {
@@ -339,25 +348,20 @@ export function droneHum(level: number, pan: number, speed: number) {
   const f = 150 + Math.min(1, speed / 11) * 90; hum.o1.frequency.setTargetAtTime(f, t, 0.1); hum.o2.frequency.setTargetAtTime(f * 1.51, t, 0.1);
 }
 
-// ---- my robot's drive train while moving: continuous servo whine + gear whirr + actuator flutter (level 0..1) ----
-let drv: { s1: OscillatorNode; s2: OscillatorNode; bp: BiquadFilterNode; g: GainNode; gg: GainNode; lfo: OscillatorNode } | null = null;
+// ---- my robot turning in place / aiming the hull: a tonal servo whine ("eeing") that rises with turn speed ----
+// (no noise layer: a continuous noise whirr read as a cooling fan). Walking itself is carried by the per-step gear whine.
+let drv: { s1: OscillatorNode; s2: OscillatorNode; bp: BiquadFilterNode; g: GainNode } | null = null;
 export function driveHum(level: number, speed01: number) {
   if (!ctx) return;
   if (!drv) {
     const c = ctx, s1 = c.createOscillator(), s2 = c.createOscillator(), bp = c.createBiquadFilter(), g = c.createGain();
-    s1.type = s2.type = 'sawtooth'; bp.type = 'bandpass'; bp.Q.value = 2.2; bp.frequency.value = 1100; g.gain.value = 0;
-    s1.connect(bp); s2.connect(bp); bp.connect(g).connect(sfxBus!);
-    // gear whirr: looped noise in a narrow band, chopped by a fast LFO (the teeth)
-    const n = c.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const nb = c.createBiquadFilter(); nb.type = 'bandpass'; nb.frequency.value = 2600; nb.Q.value = 5;
-    const gg = c.createGain(); gg.gain.value = 0; const chop = c.createGain(); chop.gain.value = 0.5; const lfo = c.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 22;
-    const lg = c.createGain(); lg.gain.value = 0.5; lfo.connect(lg).connect(chop.gain);
-    n.connect(nb).connect(chop).connect(gg).connect(sfxBus!);
-    s1.start(); s2.start(); n.start(); lfo.start(); drv = { s1, s2, bp, g, gg, lfo };
+    s1.type = 'sawtooth'; s2.type = 'square'; bp.type = 'bandpass'; bp.Q.value = 5; bp.frequency.value = 1400; g.gain.value = 0;
+    s1.connect(bp); s2.connect(bp); bp.connect(g).connect(sfxBus!); s1.start(); s2.start(); drv = { s1, s2, bp, g };
   }
   const t = ctx.currentTime, l = Math.max(0, Math.min(1, level)), sp = Math.max(0, Math.min(1, speed01));
-  drv.g.gain.setTargetAtTime(l * 0.022, t, 0.06); drv.gg.gain.setTargetAtTime(l * 0.05, t, 0.06);
-  const f = 70 + 45 * sp; drv.s1.frequency.setTargetAtTime(f, t, 0.12); drv.s2.frequency.setTargetAtTime(f * 1.5 + 2, t, 0.12);
-  drv.bp.frequency.setTargetAtTime(800 + 700 * sp, t, 0.12); drv.lfo.frequency.setTargetAtTime(16 + 14 * sp, t, 0.12);
+  drv.g.gain.setTargetAtTime(l * 0.03, t, 0.05);
+  const f = 240 + 260 * sp; drv.s1.frequency.setTargetAtTime(f, t, 0.08); drv.s2.frequency.setTargetAtTime(f * 2.01, t, 0.08);
+  drv.bp.frequency.setTargetAtTime(1100 + 900 * sp, t, 0.08);
 }
 
 // ---- drop-in deployment (carrier bay assembly, hatch, fall, touchdown) ----

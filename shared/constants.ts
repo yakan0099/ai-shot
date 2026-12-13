@@ -10,7 +10,7 @@ export const EYE_HEIGHT = 1.6;
 export const BODY_TOP = 1.45;
 export const HEAD_HALF = 0.18;
 
-export const MOVE_SPEED = 6.3;  // m/s (v1.9.1 user request: 10% slower than 7)
+export const MOVE_SPEED = 5.67; // m/s (user requests: 7 -> 6.3 -> 5.67, 10% slower each time)
 export const GROUND_ACCEL = 14;
 export const AIR_ACCEL = 2.5;
 export const FRICTION = 9;

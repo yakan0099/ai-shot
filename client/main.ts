@@ -468,7 +468,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       const pr = net.pred, hs = Math.hypot(pr.vx, pr.vz), on = alive0() && !pr.drone && !killcam && !paused && pr.frozen === 0 && pr.build === 0;
       let dy = input.yaw - driveYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); driveYaw = input.yaw;
       const turn = Math.min(1, Math.abs(dy) * 25), mv = pr.onGround ? Math.min(1, hs / MOVE_SPEED) : 0.3 * Math.min(1, hs / MOVE_SPEED);
-      driveHum(on ? Math.max(mv, turn * 0.6) : 0, Math.max(mv, turn)); }
+      driveHum(on && mv < 0.3 ? turn : on ? turn * 0.4 : 0, turn); } // walking is voiced by the per-step gear whine
     for (const q of list) {
       if (q.drone) continue;
       const m = stepMem.get(q.id); if (!m) { stepMem.set(q.id, { x: q.x, z: q.z, acc: 0 }); continue; }
