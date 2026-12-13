@@ -3,6 +3,7 @@
 // the detonation and the break-out. Everything is pooled/instanced: no allocations per hit.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { FOAM_MAX } from '../shared/constants';
 import { PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { radialTex } from './textures';
@@ -12,11 +13,15 @@ export const FOAM_HARD = new THREE.Color(0x8a3dff);  // set foam: purple (immobi
 const FOAM_HOT = new THREE.Color(0xd9a6ff);          // primed to blow: bright violet pulse
 
 // ---------------------------------------------------------------- robot model
-function colored(geo: THREE.BufferGeometry, color: number) {
+// Vertex colours carry 4 components: rgb = albedo, a = how metallic/glossy the part is (0 = matte paint, 1 = polished metal).
+// The robot material (robotMaterial) turns that into PBR metalness/roughness, so one draw call still has paint and bare metal.
+const METAL = new Map<number, number>();
+function colored(geo: THREE.BufferGeometry, color: number, metal?: number) {
   const g = geo.index ? geo.toNonIndexed() : geo;
-  const col = new THREE.Color(color); const n = g.attributes.position.count; const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  const col = new THREE.Color(color); const n = g.attributes.position.count; const arr = new Float32Array(n * 4);
+  const m = metal ?? METAL.get(color) ?? 0.7;
+  for (let i = 0; i < n; i++) { arr[i * 4] = col.r; arr[i * 4 + 1] = col.g; arr[i * 4 + 2] = col.b; arr[i * 4 + 3] = m; }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 4));
   g.deleteAttribute('uv');
   return g;
 }
@@ -26,57 +31,106 @@ export function box(w: number, h: number, d: number, color: number, x: number, y
 export function cyl(r: number, h: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0, seg = 10) {
   const g = new THREE.CylinderGeometry(r, r, h, seg); if (rx || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, 0, rz))); g.translate(x, y, z); return colored(g, color);
 }
+/** bevelled armour plate: rounded edges catch the light (the main thing that makes the robot read as machined metal).
+ *  taper < 1 narrows the bottom (x and z) for sculpted, non-boxy silhouettes. */
+export function plate(w: number, h: number, d: number, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, taper = 1, seg = 1) {
+  const r = Math.min(w, h, d) * 0.38;
+  const g = LOW ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, seg, r);
+  if (taper !== 1) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + (taper - 1) * (0.5 - p.getY(i) / h); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * (1 + (k - 1) * 0.5)); } }
+  if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+  g.translate(x, y, z); return colored(g, color);
+}
+const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
+/** limb segment from point a to point b (bevelled, w wide, d deep) */
+function seg(a: number[], b: number[], w: number, d: number, color: number, taper = 1) {
+  _dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const len = _dir.length(); _dir.normalize();
+  const g = plate(w, len, d, color, 0, 0, 0, 0, 0, 0, taper);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(_up, _dir)));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); return g;
+}
+/** joint drum along the x axis */
+function joint(r: number, len: number, color: number, x: number, y: number, z: number) { return cyl(r, len, color, x, y, z, 0, Math.PI / 2, 12); }
 
-const C = { base: 0x3a4049, panel: 0x5b626d, deep: 0x1c1f24, metal: 0x6f7782, joint: 0x2a2e34 };
+// dark gunmetal body (sleek, glossy) with team-painted armour: red vs blue must still read at a glance
+const C = { base: 0x2b3038, panel: 0x4a515b, deep: 0x15181c, metal: 0x8b939e, joint: 0x1f2329, chrome: 0xa9b1bb };
+METAL.set(C.base, 0.85).set(C.panel, 0.75).set(C.deep, 0.6).set(C.metal, 1).set(C.joint, 0.9).set(C.chrome, 1);
 const TEAM = [0xff3b30, 0x3d9bff];        // glow strips: enemy red, my team blue
 const TEAM_PAINT = [0xb3261e, 0x1f5fcf];  // armour plates painted in the team colour: red vs blue at a glance
+METAL.set(TEAM_PAINT[0], 0.5).set(TEAM_PAINT[1], 0.5);
 
 export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; glow: THREE.BufferGeometry; }
 /** the robot split into the modules it is assembled from (same boxes as the merged model, in robot-local positions) */
 export interface RobotParts { core: THREE.BufferGeometry; chest: THREE.BufferGeometry; shoulderL: THREE.BufferGeometry; shoulderR: THREE.BufferGeometry; head: THREE.BufferGeometry; armR: THREE.BufferGeometry; armL: THREE.BufferGeometry; tank: THREE.BufferGeometry; launcher: THREE.BufferGeometry;
   glowHead: THREE.BufferGeometry; glowChest: THREE.BufferGeometry; glowShoulders: THREE.BufferGeometry; glowTank: THREE.BufferGeometry; glowLauncher: THREE.BufferGeometry; leg: THREE.BufferGeometry; legUpper: THREE.BufferGeometry; legLower: THREE.BufferGeometry; poseArm: THREE.BufferGeometry; poseFist: THREE.BufferGeometry; }
-const cache: (RobotGeo | null)[] = [null, null];
+const cache: (RobotGeo | null)[] = [null, null, null, null];
+/** building the far-away version (plain boxes, ~10x fewer triangles) */
+let LOW = false;
 const partCache: (RobotParts | null)[] = [null, null];
+/** Own design ("Warden" frame): tall and slim, narrow waist, wedge chest, long visor head with a single eye slit,
+ *  foam-agent tank on the back. Robot-local: feet at y 0, facing -z; legs are hip-relative (pivot y 0.8). */
 function partLists(mate: number) {
   const paint = TEAM_PAINT[mate], glowC = TEAM[mate];
+  // arm chains: shoulder -> elbow -> hand on the launcher grip / foregrip
+  const shR = [0.31, 1.36, 0.0], elR = [0.33, 1.13, -0.1], haR = [0.22, 1.19, -0.33];
+  const shL = [-0.31, 1.36, 0.0], elL = [-0.3, 1.14, -0.17], haL = [-0.08, 1.24, -0.47];
+  const thigh = [plate(0.17, 0.4, 0.19, paint, 0, -0.2, 0, 0, 0, 0, 0.7, 2), box(0.03, 0.24, 0.012, C.deep, 0, -0.2, -0.085), joint(0.07, 0.2, C.joint, 0, -0.01, 0)];
+  const lower = [
+    joint(0.06, 0.15, C.joint, 0, -0.41, 0.0),                          // knee drum
+    plate(0.12, 0.1, 0.07, paint, 0, -0.41, -0.07, -0.2),               // knee cap
+    plate(0.12, 0.36, 0.14, C.base, 0, -0.59, 0.02, 0, 0, 0, 0.7),       // shin
+    plate(0.1, 0.16, 0.07, C.panel, 0, -0.52, 0.07, -0.1, 0, 0, 0.7),  // calf armour
+    plate(0.095, 0.26, 0.045, paint, 0, -0.57, -0.065, 0.06),           // shin guard
+    cyl(0.018, 0.22, C.chrome, 0, -0.56, 0.11, 0, 0, 8),               // calf piston (chrome rod)
+    plate(0.05, 0.12, 0.05, C.joint, 0, -0.47, 0.11),                  // piston housing
+    joint(0.04, 0.11, C.joint, 0, -0.75, 0.01),                         // ankle
+    plate(0.145, 0.07, 0.22, C.deep, 0, -0.765, -0.02),                    // foot
+    plate(0.12, 0.045, 0.1, C.base, 0, -0.78, -0.15, 0.12),             // toe
+    plate(0.08, 0.05, 0.07, C.deep, 0, -0.775, 0.1),                    // heel spur
+  ];
   return {
-    core: [box(0.34, 0.13, 0.22, C.deep, 0, 0.86, 0), box(0.15, 0.16, 0.13, C.joint, 0, 0.99, 0.01), box(0.3, 0.12, 0.2, C.base, 0, 1.08, -0.01)], // pelvis, spine, abdomen
-    chest: [box(0.46, 0.25, 0.27, paint, 0, 1.27, 0), box(0.38, 0.17, 0.05, paint, 0, 1.29, -0.15, -0.12), box(0.2, 0.06, 0.05, paint, 0, 1.17, -0.14), cyl(0.05, 0.1, C.joint, 0, 1.46, 0)], // chest (team colour), plate, team plate, neck
-    shoulderR: [box(0.17, 0.12, 0.24, paint, 0.31, 1.38, 0, 0, 0, -0.25)],
-    shoulderL: [box(0.17, 0.12, 0.24, paint, -0.31, 1.38, 0, 0, 0, 0.25)],
-    head: [box(0.19, 0.24, 0.27, paint, 0, 1.62, 0.01), box(0.15, 0.15, 0.06, C.deep, 0, 1.6, -0.135), box(0.05, 0.06, 0.3, C.panel, 0, 1.76, 0.02), cyl(0.008, 0.16, C.metal, 0.08, 1.82, 0.08)], // narrow long head, face plate, crest, antenna
-    armR: [box(0.1, 0.42, 0.11, C.base, 0.3, 1.18, -0.12, 1.1), box(0.08, 0.08, 0.09, C.deep, 0.22, 1.2, -0.33)],
-    armL: [box(0.1, 0.46, 0.11, C.base, -0.26, 1.25, -0.25, 1.25), box(0.08, 0.08, 0.09, C.deep, -0.08, 1.25, -0.48)],
-    tank: [cyl(0.13, 0.34, C.metal, 0, 1.22, 0.25, 0, 0, 14), cyl(0.137, 0.035, C.deep, 0, 1.4, 0.25, 0, 0, 14), cyl(0.137, 0.035, C.deep, 0, 1.04, 0.25, 0, 0, 14), box(0.12, 0.2, 0.08, C.joint, 0, 1.22, 0.12)], // foam-agent tank on the back
-    launcher: [cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), box(0.07, 0.11, 0.62, C.deep, 0.12, 1.25, -0.45), box(0.05, 0.05, 0.2, C.panel, 0.12, 1.31, -0.5),
-      cyl(0.03, 0.12, C.metal, 0.12, 1.25, -0.8, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10)], // hose + foam launcher
-    leg: [
-      box(0.13, 0.36, 0.15, paint, 0, -0.18, 0),                 // thigh (team colour)
-      box(0.03, 0.22, 0.01, paint, 0, -0.18, -0.08),             // team stripe
-      box(0.14, 0.08, 0.16, C.panel, 0, -0.39, -0.01),           // knee
-      box(0.1, 0.34, 0.12, C.base, 0, -0.57, 0.02),              // shin
-      box(0.06, 0.2, 0.05, C.joint, 0, -0.55, 0.09),             // calf piston
-      box(0.14, 0.07, 0.27, C.deep, 0, -0.765, -0.04),           // foot
-    ],
-    legUpper: [box(0.13, 0.36, 0.15, paint, 0, -0.18, 0), box(0.03, 0.22, 0.01, paint, 0, -0.18, -0.08)], // thigh + stripe (pivot: hip)
-    legLower: [box(0.14, 0.08, 0.16, C.panel, 0, -0.39, -0.01), box(0.1, 0.34, 0.12, C.base, 0, -0.57, 0.02), box(0.06, 0.2, 0.05, C.joint, 0, -0.55, 0.09), box(0.14, 0.07, 0.27, C.deep, 0, -0.765, -0.04)], // knee..foot (hip-relative)
-    poseArm: [box(0.12, 0.12, 0.12, C.joint, 0, -0.02, 0), box(0.1, 0.36, 0.11, C.base, 0, -0.22, 0), box(0.09, 0.08, 0.1, C.joint, 0, -0.43, 0), box(0.09, 0.32, 0.1, C.base, 0, -0.62, 0)], // straight arm from the shoulder joint
-    poseFist: [box(0.13, 0.12, 0.13, C.deep, 0, -0.84, 0)],
-    glowHead: [box(0.13, 0.028, 0.02, glowC, 0, 1.645, -0.168), box(0.012, 0.028, 0.2, glowC, 0.1, 1.66, 0.01), box(0.012, 0.028, 0.2, glowC, -0.1, 1.66, 0.01)], // visor slit + head side lines
-    glowChest: [box(0.03, 0.17, 0.012, glowC, 0.13, 1.28, -0.178, -0.12), box(0.03, 0.17, 0.012, glowC, -0.13, 1.28, -0.178, -0.12)],
-    glowShoulders: [box(0.16, 0.025, 0.012, glowC, 0.31, 1.38, -0.125), box(0.16, 0.025, 0.012, glowC, -0.31, 1.38, -0.125)],
-    glowTank: [box(0.3, 0.05, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.05, 0.012, glowC, 0, 1.1, 0.385), cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 14)], // back of the tank + yellow foam window
-    glowLauncher: [cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 10)], // launcher canister window
+    core: [plate(0.33, 0.13, 0.22, C.deep, 0, 0.86, 0, 0, 0, 0, 1, 2), cyl(0.075, 0.18, C.joint, 0, 0.99, 0.01, 0, 0, 12), // pelvis, slim waist
+      plate(0.24, 0.05, 0.17, C.base, 0, 1.02, 0), plate(0.28, 0.05, 0.2, C.base, 0, 1.08, -0.005), plate(0.12, 0.08, 0.04, paint, 0, 0.88, -0.11), // ribbed abdomen, codpiece plate
+      joint(0.055, 0.3, C.joint, 0, 0.81, 0)],
+    chest: [plate(0.5, 0.3, 0.3, paint, 0, 1.28, 0, 0, 0, 0, 0.6, 2), plate(0.38, 0.24, 0.08, C.base, 0, 1.29, 0.13),                     // wedge chest (team colour)
+      plate(0.18, 0.13, 0.05, C.panel, 0.1, 1.31, -0.145, -0.18), plate(0.18, 0.13, 0.05, C.panel, -0.1, 1.31, -0.145, -0.18), // pectoral plates
+      plate(0.3, 0.05, 0.2, C.deep, 0, 1.42, 0.01), plate(0.16, 0.06, 0.05, paint, 0, 1.17, -0.12, 0.25), // collar, sternum plate
+      cyl(0.045, 0.12, C.joint, 0, 1.47, 0, 0, 0, 10), cyl(0.012, 0.1, C.chrome, 0.04, 1.47, -0.02, 0, 0, 6), cyl(0.012, 0.1, C.chrome, -0.04, 1.47, -0.02, 0, 0, 6)], // neck + cables
+    shoulderR: [plate(0.22, 0.15, 0.29, paint, 0.33, 1.4, 0, 0, 0, -0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, 0.3, 1.32, 0), joint(0.06, 0.08, C.joint, 0.27, 1.36, 0)],
+    shoulderL: [plate(0.22, 0.15, 0.29, paint, -0.33, 1.4, 0, 0, 0, 0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, -0.3, 1.32, 0), joint(0.06, 0.08, C.joint, -0.27, 1.36, 0)],
+    head: [plate(0.19, 0.22, 0.29, C.base, 0, 1.64, 0.015, 0, 0, 0, 0.8, 2),                    // long helmet (team colour)
+      plate(0.16, 0.14, 0.06, C.deep, 0, 1.62, -0.135, 0.22),                                 // sloped face plate
+      plate(0.1, 0.05, 0.12, C.deep, 0, 1.53, -0.06),                                        // jaw
+      plate(0.035, 0.06, 0.26, paint, 0, 1.75, 0.02),                                       // crest fin
+      plate(0.03, 0.1, 0.13, C.deep, 0.103, 1.63, 0.04), plate(0.03, 0.1, 0.13, C.deep, -0.103, 1.63, 0.04), // side vents
+      cyl(0.007, 0.2, C.chrome, 0.06, 1.8, 0.11, -0.2, 0, 6), cyl(0.007, 0.14, C.chrome, -0.06, 1.77, 0.12, -0.2, 0, 6)], // antennae
+    armR: [seg(shR, elR, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elR[0], elR[1], elR[2]), seg(elR, haR, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haR[0], haR[1], haR[2])],
+    armL: [seg(shL, elL, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elL[0], elL[1], elL[2]), seg(elL, haL, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haL[0], haL[1], haL[2])],
+    tank: [cyl(0.13, 0.34, C.metal, 0, 1.22, 0.25, 0, 0, 16), cyl(0.137, 0.03, C.deep, 0, 1.4, 0.25, 0, 0, 16), cyl(0.137, 0.03, C.deep, 0, 1.04, 0.25, 0, 0, 16),
+      cyl(0.135, 0.02, C.deep, 0, 1.31, 0.25, 0, 0, 16), cyl(0.135, 0.02, C.deep, 0, 1.13, 0.25, 0, 0, 16), plate(0.12, 0.22, 0.08, C.joint, 0, 1.22, 0.12)], // foam-agent tank on the back
+    launcher: [cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), plate(0.075, 0.12, 0.5, C.deep, 0.12, 1.25, -0.42), plate(0.085, 0.085, 0.24, C.panel, 0.12, 1.26, -0.66),
+      plate(0.05, 0.05, 0.2, C.base, 0.12, 1.33, -0.48), cyl(0.026, 0.12, C.metal, 0.12, 1.26, -0.82, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12),
+      plate(0.04, 0.12, 0.06, C.deep, 0.12, 1.15, -0.22, 0.3)], // hose, body, shroud, top optic, muzzle, canister, grip
+    leg: [...thigh, ...lower],
+    legUpper: thigh,
+    legLower: lower,
+    poseArm: [joint(0.06, 0.12, C.joint, 0, -0.02, 0), plate(0.1, 0.36, 0.11, C.base, 0, -0.22, 0, 0, 0, 0, 0.8), joint(0.05, 0.1, C.joint, 0, -0.43, 0), plate(0.1, 0.32, 0.1, paint, 0, -0.62, 0, 0, 0, 0, 0.8)], // straight arm from the shoulder joint
+    poseFist: [plate(0.12, 0.12, 0.12, C.deep, 0, -0.84, 0)],
+    glowHead: [box(0.14, 0.024, 0.02, glowC, 0, 1.645, -0.167, 0.22), box(0.01, 0.022, 0.2, glowC, 0.097, 1.69, 0.02), box(0.01, 0.022, 0.2, glowC, -0.097, 1.69, 0.02)], // eye slit + head side lines
+    glowChest: [box(0.025, 0.17, 0.012, glowC, 0.15, 1.28, -0.18, -0.12), box(0.025, 0.17, 0.012, glowC, -0.15, 1.28, -0.18, -0.12), box(0.05, 0.05, 0.012, glowC, 0, 1.31, -0.175)], // chest lines + core light
+    glowShoulders: [box(0.17, 0.02, 0.012, glowC, 0.33, 1.39, -0.15), box(0.17, 0.02, 0.012, glowC, -0.33, 1.39, -0.15)],
+    glowTank: [box(0.3, 0.04, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.04, 0.012, glowC, 0, 1.1, 0.385), cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 16)], // back of the tank + yellow foam window
+    glowLauncher: [cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12), box(0.01, 0.015, 0.3, glowC, 0.162, 1.27, -0.45)], // canister window + side strip
   };
 }
-/** mate = 1 for my team (blue), 0 for enemies (red). Geometry is shared by every robot of that side. */
-export function robotGeo(mate: number): RobotGeo {
-  if (cache[mate]) return cache[mate]!;
-  const L = partLists(mate);
+/** lod 1 = the far version: same silhouette, plain boxes (swapped in beyond ~18 m) */
+export function robotGeo(mate: number, lod = 0): RobotGeo {
+  const ck = mate + lod * 2;
+  if (cache[ck]) return cache[ck]!;
+  LOW = lod === 1; const L = partLists(mate); LOW = false;
   const body = mergeGeometries([...L.core, ...L.chest, ...L.shoulderR, ...L.shoulderL, ...L.head, ...L.armR, ...L.armL, ...L.tank, ...L.launcher]);
   const leg = mergeGeometries(L.leg);
   const glow = mergeGeometries([...L.glowHead, ...L.glowChest, ...L.glowShoulders, ...L.glowTank, ...L.glowLauncher]);
-  return (cache[mate] = { body, leg, glow });
+  return (cache[ck] = { body, leg, glow });
 }
 export function robotParts(mate: number): RobotParts {
   if (partCache[mate]) return partCache[mate]!;
@@ -86,6 +140,20 @@ export function robotParts(mate: number): RobotParts {
   return (partCache[mate] = o as unknown as RobotParts);
 }
 export const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+/** robot paint/metal material. pbr: physically based (environment reflections, glossy metal vs satin paint from the
+ *  vertex colour's 4th component); otherwise the cheap Lambert look (quality 'low'). A new instance per call (clone() would
+ *  drop the shader hook). */
+export function robotMaterial(pbr: boolean): THREE.MeshLambertMaterial | THREE.MeshStandardMaterial {
+  if (!pbr) return new THREE.MeshLambertMaterial({ vertexColors: true });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.45 });
+  m.onBeforeCompile = robotShader;
+  return m;
+}
+function robotShader(sh: { fragmentShader: string }) {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;\n#ifdef USE_COLOR_ALPHA\nroughnessFactor = mix(0.6, 0.22, vColor.a);\n#endif')
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness;\n#ifdef USE_COLOR_ALPHA\nmetalnessFactor = mix(0.1, 0.9, vColor.a);\n#endif');
+}
 
 // ---------------------------------------------------------------- foam layout (player-local, facing -z)
 type Blob = [number, number, number, number, number, number]; // x y z sx sy sz

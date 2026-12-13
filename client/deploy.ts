@@ -9,7 +9,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DEPLOY_TICKS, DRONE_EYE, EYE_HEIGHT, TICK_MS } from '../shared/constants';
 import { raycastMap } from '../shared/physics';
-import { box, cyl, droneGeo, glowMat, robotParts, RobotParts } from './robot';
+import { box, cyl, droneGeo, glowMat, robotMaterial, robotParts, RobotParts } from './robot';
+import { settings } from './settings';
 import { radialTex } from './textures';
 
 export type DeployCue = 'clank' | 'power' | 'hatch' | 'drop' | 'retro' | 'spin' | 'weld' | 'lights' | 'count' | 'check' | 'impact';
@@ -59,7 +60,7 @@ export class Deploy {
   onCue: ((c: DeployCue) => void) | null = null;
 
   constructor(scene: THREE.Scene, private renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = robotMaterial(settings.quality !== 'low' && !/gfx=low/.test(location.search));
     // ---- carrier (local frame: bay floor centre at the origin, nose toward -z like every model here)
     const g: THREE.BufferGeometry[] = [];
     const slab = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: number) => g.push(box(x1 - x0, y1 - y0, z1 - z0, c, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));

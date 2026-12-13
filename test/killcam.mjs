@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
-await p.goto('file:///root/ai-shot/dist/standalone.html'); await p.selectOption('#ping', '40'); await p.click('#play'); await p.waitForTimeout(12400) /* + drop-in at match start (10s) */;
+await p.goto('file:///root/ai-shot/dist/standalone.html'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 }); await p.selectOption('#ping', '40'); await p.click('#play'); await p.waitForTimeout(12400) /* + drop-in at match start (10s) */;
 await p.evaluate(() => { window.__aishot.local.setScore([29, 29]); });
 let shots = 0, sawSlow = false, t0 = 0;
 for (let i = 0; i < 400; i++) {

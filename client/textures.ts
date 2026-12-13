@@ -81,3 +81,134 @@ export function flashTex() {
   g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 26, 0, 7); g.fill();
   return new THREE.CanvasTexture(c);
 }
+
+// ---------------------------------------------------------------- PBR surface sets (albedo + normal + roughness)
+// Drawn procedurally at load (no downloads): an albedo canvas, a height canvas (grey 128 = flush, darker = recessed)
+// turned into a normal map, and a roughness canvas (white = rough). One set per surface kind, shared by every map.
+export interface PbrSet { map: THREE.Texture; normalMap: THREE.Texture | null; roughnessMap: THREE.Texture | null; }
+type Ctx = CanvasRenderingContext2D;
+function pbrTex(size: number, seed: number, normals: boolean, strength: number, draw: (a: Ctx, h: Ctx, ro: Ctx, r: () => number) => void): PbrSet {
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
+  const ca = mk(), ch = mk(), cr = mk();
+  const a = ca.getContext('2d')!, h = ch.getContext('2d', { willReadFrequently: true })!, ro = cr.getContext('2d')!;
+  h.fillStyle = '#808080'; h.fillRect(0, 0, size, size); ro.fillStyle = '#b0b0b0'; ro.fillRect(0, 0, size, size);
+  draw(a, h, ro, rand(seed));
+  const tex = (c: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  let normalMap: THREE.Texture | null = null;
+  if (normals) { // Sobel on the height map (wraps around so tiles stay seamless)
+    const src = h.getImageData(0, 0, size, size).data, cn = mk(), n = cn.getContext('2d')!, out = n.createImageData(size, size), d = out.data;
+    const H = (x: number, y: number) => src[(((y + size) % size) * size + ((x + size) % size)) * 4] / 255;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dx = (H(x + 1, y - 1) + 2 * H(x + 1, y) + H(x + 1, y + 1) - H(x - 1, y - 1) - 2 * H(x - 1, y) - H(x - 1, y + 1)) * strength;
+      const dy = (H(x - 1, y + 1) + 2 * H(x, y + 1) + H(x + 1, y + 1) - H(x - 1, y - 1) - 2 * H(x, y - 1) - H(x + 1, y - 1)) * strength;
+      const l = 1 / Math.hypot(dx, dy, 1), i = (y * size + x) * 4;
+      d[i] = (-dx * l * 0.5 + 0.5) * 255; d[i + 1] = (dy * l * 0.5 + 0.5) * 255; d[i + 2] = (l * 0.5 + 0.5) * 255; d[i + 3] = 255;
+    }
+    n.putImageData(out, 0, 0); normalMap = tex(cn, false);
+  }
+  return { map: tex(ca, true), normalMap, roughnessMap: normals ? tex(cr, false) : null };
+}
+function speckle(g: Ctx, r: () => number, size: number, n: number, col: string, amax: number, smax = 3) {
+  for (let i = 0; i < n; i++) { g.fillStyle = col.replace('A', (r() * amax).toFixed(3)); const s = 1 + r() * smax; g.fillRect(r() * size, r() * size, s, s); }
+}
+function blot(g: Ctx, r: () => number, size: number, n: number, col: string, amax: number, rmin: number, rmax: number) {
+  for (let i = 0; i < n; i++) { g.fillStyle = col.replace('A', (r() * amax).toFixed(3)); g.beginPath(); g.ellipse(r() * size, r() * size, rmin + r() * (rmax - rmin), rmin + r() * (rmax - rmin) * 0.6, r() * 3, 0, 7); g.fill(); }
+}
+function crack(g: Ctx, r: () => number, x: number, y: number, len: number) {
+  g.beginPath(); g.moveTo(x, y); let a = r() * 6.28;
+  for (let k = 0; k < len; k++) { a += (r() - 0.5) * 1.2; x += Math.cos(a) * 6; y += Math.sin(a) * 6; g.lineTo(x, y); }
+  g.stroke();
+}
+/** arena floor: poured concrete slabs (2 m) with sealed seams, tyre/oil stains and hairline cracks. One tile = 4 m. */
+export function floorSet(normals: boolean) {
+  return pbrTex(512, 21, normals, 2.2, (a, h, ro, r) => {
+    a.fillStyle = '#5f5e5a'; a.fillRect(0, 0, 512, 512);
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { const l = 34 + r() * 7; a.fillStyle = `hsl(35,${4 + r() * 4}%,${l}%)`; a.fillRect(x * 256, y * 256, 256, 256); }
+    speckle(a, r, 512, 9000, 'rgba(0,0,0,A)', 0.09, 2); speckle(a, r, 512, 5000, 'rgba(255,250,240,A)', 0.06, 2);
+    blot(a, r, 512, 22, 'rgba(25,22,18,A)', 0.14, 14, 70);
+    speckle(h, r, 512, 6000, 'rgba(0,0,0,A)', 0.2, 2); speckle(h, r, 512, 3000, 'rgba(255,255,255,A)', 0.15, 2);
+    speckle(ro, r, 512, 9000, 'rgba(255,255,255,A)', 0.2);
+    a.strokeStyle = 'rgba(20,18,15,.35)'; h.strokeStyle = 'rgba(0,0,0,.6)'; a.lineWidth = h.lineWidth = 1;
+    for (let i = 0; i < 5; i++) { const x = r() * 512, y = r() * 512, l = 6 + r() * 14; const s = r; crack(a, s, x, y, l); }
+    for (const g of [a, h]) { g.fillStyle = g === a ? 'rgba(18,16,14,.75)' : '#303030'; g.fillRect(0, 0, 512, 4); g.fillRect(0, 254, 512, 4); g.fillRect(0, 0, 4, 512); g.fillRect(254, 0, 4, 512); }
+    a.fillStyle = 'rgba(210,170,40,.55)'; a.fillRect(40, 500, 140, 6); // worn paint marking
+  });
+}
+/** tall walls: precast concrete panels (2 m) with tie-rod holes, rain streaks and grime at the foot. One tile = 4 m. */
+export function wallSet(normals: boolean) {
+  return pbrTex(512, 33, normals, 2.5, (a, h, ro, r) => {
+    a.fillStyle = '#86837d'; a.fillRect(0, 0, 512, 512);
+    for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) { a.fillStyle = `hsl(40,${3 + r() * 3}%,${46 + r() * 8}%)`; a.fillRect(x * 256, y * 256, 256, 256); }
+    speckle(a, r, 512, 14000, 'rgba(0,0,0,A)', 0.14); speckle(a, r, 512, 6000, 'rgba(255,255,255,A)', 0.08);
+    blot(a, r, 512, 16, 'rgba(60,55,50,A)', 0.1, 20, 60);
+    for (let i = 0; i < 60; i++) { const x = r() * 512, w = 2 + r() * 6, l = 40 + r() * 200; const gr = a.createLinearGradient(0, 0, 0, l); gr.addColorStop(0, 'rgba(40,36,32,.18)'); gr.addColorStop(1, 'rgba(40,36,32,0)'); a.fillStyle = gr; a.fillRect(x, 0, w, l); }
+    { const gr = a.createLinearGradient(0, 512, 0, 400); gr.addColorStop(0, 'rgba(30,26,22,.55)'); gr.addColorStop(1, 'rgba(30,26,22,0)'); a.fillStyle = gr; a.fillRect(0, 400, 512, 112); }
+    speckle(h, r, 512, 8000, 'rgba(0,0,0,A)', 0.3, 2); speckle(ro, r, 512, 6000, 'rgba(255,255,255,A)', 0.2);
+    for (const g of [a, h]) {
+      g.fillStyle = g === a ? 'rgba(25,22,20,.7)' : '#202020';
+      g.fillRect(0, 0, 512, 5); g.fillRect(0, 254, 512, 5); g.fillRect(0, 0, 5, 512); g.fillRect(254, 0, 5, 512);
+      for (const x of [64, 192, 320, 448]) for (const y of [64, 192, 320, 448]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+    }
+  });
+}
+/** towers / platforms: painted steel plates with seams, rivets and worn edges. One tile = 2 m. */
+export function steelSet(normals: boolean) {
+  return pbrTex(512, 5, normals, 3, (a, h, ro, r) => {
+    a.fillStyle = '#3f4650'; a.fillRect(0, 0, 512, 512);
+    for (let x = 0; x < 2; x++) for (let y = 0; y < 4; y++) { a.fillStyle = `hsl(212,${8 + r() * 5}%,${33 + r() * 6}%)`; a.fillRect(x * 256, y * 128, 256, 128); }
+    speckle(a, r, 512, 9000, 'rgba(0,0,0,A)', 0.15); speckle(a, r, 512, 3000, 'rgba(200,210,220,A)', 0.08);
+    for (let i = 0; i < 120; i++) { a.strokeStyle = `rgba(170,180,190,${r() * 0.18})`; a.lineWidth = 1; a.beginPath(); const x = r() * 512, y = r() * 512; a.moveTo(x, y); a.lineTo(x + (r() - 0.5) * 40, y + (r() - 0.5) * 8); a.stroke(); } // scratches
+    speckle(ro, r, 512, 6000, 'rgba(0,0,0,A)', 0.3); blot(ro, r, 512, 20, 'rgba(255,255,255,A)', 0.2, 10, 40);
+    for (const g of [a, h]) {
+      g.fillStyle = g === a ? 'rgba(10,12,14,.8)' : '#282828';
+      for (let y = 0; y <= 512; y += 128) g.fillRect(0, y - 2, 512, 4);
+      g.fillRect(254, 0, 4, 512); g.fillRect(0, 0, 3, 512);
+      g.fillStyle = g === a ? 'rgba(150,158,168,.9)' : '#c8c8c8';
+      for (let y = 0; y < 512; y += 128) for (let x = 0; x < 512; x += 32) { g.beginPath(); g.arc(x + 16, y + 10, 3, 0, 7); g.fill(); g.beginPath(); g.arc(x + 16, y + 118, 3, 0, 7); g.fill(); }
+    }
+    if (0) for (let x = 0; x < 512; x += 64) { a.fillStyle = '#c9a227'; a.beginPath(); a.moveTo(x, 470); a.lineTo(x + 32, 470); a.lineTo(x + 64, 512); a.lineTo(x + 32, 512); a.fill(); }
+    if (0) for (let x = 32; x < 512; x += 64) { a.fillStyle = '#1b1b1b'; a.beginPath(); a.moveTo(x, 470); a.lineTo(x + 32, 470); a.lineTo(x + 64, 512); a.lineTo(x + 32, 512); a.fill(); }
+  });
+}
+/** crates: armoured cargo pods with corrugated sides, a frame and stencilled markings. One tile = 2 m (the whole side). */
+export function cargoSet(normals: boolean, hue = 205) {
+  return pbrTex(512, 9 + hue, normals, 3.2, (a, h, ro, r) => {
+    a.fillStyle = `hsl(${hue},16%,37%)`; a.fillRect(0, 0, 512, 512);
+    for (let x = 24; x < 488; x += 22) { // corrugation ribs
+      const gr = h.createLinearGradient(x, 0, x + 22, 0); gr.addColorStop(0, '#606060'); gr.addColorStop(0.5, '#b0b0b0'); gr.addColorStop(1, '#606060'); h.fillStyle = gr; h.fillRect(x, 24, 22, 464);
+      a.fillStyle = `rgba(255,255,255,${0.02 + r() * 0.03})`; a.fillRect(x + 6, 24, 8, 464);
+    }
+    speckle(a, r, 512, 8000, 'rgba(0,0,0,A)', 0.18); blot(a, r, 512, 12, 'rgba(70,50,30,A)', 0.15, 10, 40); // rust/dirt
+    for (let i = 0; i < 80; i++) { a.fillStyle = `rgba(160,165,170,${r() * 0.25})`; a.fillRect(r() * 512, r() * 512, 1 + r() * 10, 1 + r() * 2); }
+    speckle(ro, r, 512, 5000, 'rgba(255,255,255,A)', 0.2);
+    a.fillStyle = `hsl(${hue},12%,26%)`; h.fillStyle = '#d0d0d0';
+    for (const g of [a, h]) { g.fillRect(0, 0, 512, 24); g.fillRect(0, 488, 512, 24); g.fillRect(0, 0, 24, 512); g.fillRect(488, 0, 24, 512); }
+    a.fillStyle = 'rgba(230,230,220,.55)'; a.font = 'bold 44px monospace'; a.fillText(`AX-${10 + Math.floor(r() * 89)}`, 60, 110);
+    a.fillStyle = 'rgba(220,170,40,.7)'; a.fillRect(60, 124, 120, 10);
+  });
+}
+/** low cover: concrete barrier blocks with a hazard band along the top. One tile = 1 m vertical. */
+export function barrierSet(normals: boolean) {
+  return pbrTex(256, 41, normals, 2.2, (a, h, ro, r) => {
+    a.fillStyle = '#9a968e'; a.fillRect(0, 0, 256, 256);
+    speckle(a, r, 256, 5000, 'rgba(0,0,0,A)', 0.16); speckle(a, r, 256, 2000, 'rgba(255,255,255,A)', 0.1);
+    blot(a, r, 256, 8, 'rgba(50,45,40,A)', 0.12, 8, 30); speckle(h, r, 256, 4000, 'rgba(0,0,0,A)', 0.3, 2);
+    for (let x = -32; x < 256; x += 32) { a.fillStyle = (x / 32) % 2 ? '#1c1c1c' : '#d8a520'; a.beginPath(); a.moveTo(x, 0); a.lineTo(x + 32, 0); a.lineTo(x + 52, 30); a.lineTo(x + 20, 30); a.fill(); }
+    a.fillStyle = 'rgba(0,0,0,.25)'; a.fillRect(0, 30, 256, 3); h.fillStyle = '#404040'; h.fillRect(0, 30, 256, 3);
+    { const gr = a.createLinearGradient(0, 256, 0, 200); gr.addColorStop(0, 'rgba(30,26,22,.5)'); gr.addColorStop(1, 'rgba(30,26,22,0)'); a.fillStyle = gr; a.fillRect(0, 200, 256, 56); }
+    speckle(ro, r, 256, 3000, 'rgba(255,255,255,A)', 0.2);
+  });
+}
+/** distant towers: dark facades with a grid of windows, some lit (baked in: drawn unlit) */
+export function facadeTex() {
+  const c = document.createElement('canvas'), e = document.createElement('canvas'); c.width = c.height = e.width = e.height = 256;
+  const a = c.getContext('2d')!, g = e.getContext('2d')!, r = rand(77);
+  a.fillStyle = '#3a4048'; a.fillRect(0, 0, 256, 256); g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
+  for (let y = 4; y < 256; y += 16) for (let x = 4; x < 256; x += 12) {
+    a.fillStyle = `rgba(120,140,160,${0.15 + r() * 0.2})`; a.fillRect(x, y, 8, 10);
+    if (r() < 0.1) { const warm = r() < 0.6; g.fillStyle = warm ? `rgba(255,${190 + r() * 40},${120 + r() * 40},${0.5 + r() * 0.5})` : `rgba(150,${200 + r() * 40},255,${0.5 + r() * 0.5})`; g.fillRect(x, y, 8, 10); }
+  }
+  a.globalCompositeOperation = 'lighter'; a.drawImage(e, 0, 0); a.globalCompositeOperation = 'source-over';
+  const x = new THREE.CanvasTexture(c); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 4;
+  return x;
+}

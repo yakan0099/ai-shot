@@ -7,7 +7,7 @@ async function run(label, ctxOpts, mode) {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(mode === 'standalone' ? 'file:///root/ai-shot/dist/standalone.html' : 'http://localhost:8080/');
+  await page.goto(mode === 'standalone' ? 'file:///root/ai-shot/dist/standalone.html' : 'http://localhost:8080/'); await page.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 });
   await page.selectOption('#ping', '80');
   await page.click('#play');
   await page.waitForFunction(() => window.__aishot && window.__aishot.net.connected && getComputedStyle(document.getElementById('matching')).display === 'none', null, { timeout: 15000 });

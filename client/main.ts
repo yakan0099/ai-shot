@@ -65,6 +65,20 @@ function wsTransport(url: string, timeoutMs = 4000): Promise<Transport> {
 }
 
 // ---------- game ----------
+// The 3D scene is built while the menu is open: textures, lighting and every shader compile in the background, so the
+// match starts without a hitch (PBR shaders can take a moment to compile on some GPUs).
+let prepared: Promise<Renderer> | null = null;
+function prepareRenderer() {
+  return prepared ??= (async () => {
+    const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    const r = new Renderer($('c') as HTMLCanvasElement, touch);
+    await r.warmup();
+    (window as any).__gfxReady = true; // tests wait for this before pressing play
+    return r;
+  })();
+}
+setTimeout(prepareRenderer, 30);
+
 async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transport | null = null) {
   const name = ($('name') as HTMLInputElement).value.trim() || '플레이어';
   localStorage.setItem('aishot.name', name);
@@ -89,7 +103,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     // the release counts for a few ticks so even a very short tap throws exactly once (cooldown blocks a second one)
     input.buttons = () => base() | (performance.now() - nadeTapAt < 120 ? BTN.NADE : 0);
   }
-  const r = new Renderer(canvas, input.isTouch);
+  const r = await prepareRenderer();
   // drop-in scene: plays inside the respawn wait toward the landing spot the server picked; never delays the spawn
   const dep = new Deploy(r.scene, r.renderer, r.camera);
   let landed = false; // the hero landing already played its impact (sound + dust) before the spawn

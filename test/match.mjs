@@ -1,7 +1,7 @@
 // Matchmaking: two players arriving together are paired at once (1v1 + bots); a lone player starts a bot game after the wait.
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
-const open = async () => { const p = await b.newPage({ viewport: { width: 640, height: 360 } }); const errs = []; p.on('pageerror', e => errs.push(String(e))); await p.goto('http://localhost:8080/?noshadow'); p.errs = errs; return p; };
+const open = async () => { const p = await b.newPage({ viewport: { width: 640, height: 360 } }); const errs = []; p.on('pageerror', e => errs.push(String(e))); await p.goto('http://localhost:8080/?noshadow'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 }); p.errs = errs; return p; };
 const placed = (p) => p.waitForFunction(() => window.__aishot?.net.connected && window.__aishot.net.roster.size > 0, null, { timeout: 20000 }).then(() => performance.now());
 const humans = (p) => p.evaluate(() => [...window.__aishot.net.roster.values()].filter(e => !e.bot).length);
 const t0 = performance.now();
