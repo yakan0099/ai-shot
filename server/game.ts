@@ -16,7 +16,7 @@ export interface SPlayer {
   id: number; name: string; bot: BotBrain | null; team: number;
   state: PState; yaw: number; pitch: number;
   alive: boolean; respawn: number; /** landing spot picked for the coming respawn (TEAM_SPAWNS index + 1, 0 = none) */ next: number;
-  /** ticks left to pick robot/drone after a loss */ choice: number; /** the pick (forced true with no spare) */ wantDrone: boolean; /** the coming spawn is a drone */ asDrone: boolean;
+  /** ticks left to pick robot/drone after a loss */ choice: number; /** the pick (forced true with no spare) */ wantDrone: boolean; /** the coming spawn is a drone */ asDrone: boolean; /** last explicit pick: preselected next time (user request) */ prefDrone: boolean;
   /** spare robots left this round */ lives: number; /** no spare robot left: respawns as a kamikaze drone (until it recovers a wreck) */ out: boolean;
   /** who shot this drone down (credited when it bursts on the ground) */ downBy: number; /** view tick of the last processed input (ramming uses what the pilot saw) */ viewTick: number;
   /** the current hardening came from a headshot (kill feed) */ frozeHead: boolean;
@@ -89,7 +89,7 @@ export class Game {
     if (team === undefined) team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
     const p: SPlayer = {
       id, name, team, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
-      alive: true, respawn: 0, next: 0, choice: 0, wantDrone: false, asDrone: false, lives: LIVES, out: false, downBy: -1, viewTick: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
+      alive: true, respawn: 0, next: 0, choice: 0, wantDrone: false, asDrone: false, prefDrone: false, lives: LIVES, out: false, downBy: -1, viewTick: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
       queue: [], lastSeq: 0, protect: 0, budget: 4, fired: false, send,
     };
     this.players.set(id, p);
@@ -128,7 +128,7 @@ export class Game {
   private down(p: SPlayer) {
     p.alive = false; p.next = 0; p.state.vx = p.state.vy = p.state.vz = 0;
     if (this.range) { p.choice = 0; p.asDrone = false; p.respawn = 45; return; }
-    p.choice = CHOICE_TICKS; p.wantDrone = p.lives === 0; p.respawn = 0;
+    p.choice = CHOICE_TICKS; p.wantDrone = p.prefDrone || p.lives === 0; p.respawn = 0; // the last pick stays selected
   }
   /** the choice is final: a robot uses a spare; with none left it is a drone */
   private beginDeploy(p: SPlayer) {
@@ -184,7 +184,7 @@ export class Game {
     } else if (m.t === C_PING) {
       p.send?.(encodePong(m.time, this.tick));
     } else if (m.t === C_CHOICE) {
-      if (!p.alive && p.choice > 0) p.wantDrone = m.drone || p.lives === 0;
+      if (!p.alive && p.choice > 0) { p.prefDrone = m.drone; p.wantDrone = m.drone || p.lives === 0; }
     } else if (m.t === C_HELLO) {
       p.name = m.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 16) || p.name;
       this.broadcastRoster();

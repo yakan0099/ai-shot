@@ -159,6 +159,9 @@ const X0 = -26, Z0 = -16; // open ground on the map
   r = run(true);
   ok(P.state.drone === 1 && r.ticks === CHOICE_TICKS + DEPLOY_DRONE_TICKS && P.lives === lives0 - 1, `drone chosen: back after ${r.ticks} ticks, spare kept`);
   ok(P.state.x === sp[r.spot - 1][0], 'drone launches toward its announced spot');
+  r = run(null);
+  ok(P.state.drone === 1, 'last pick (drone) is preselected at the next respawn');
+  r = run(false); ok(!P.state.drone, 'picking robot again switches the default back');
   P.lives = 0; r = run(false);
   ok(P.state.drone === 1, 'no spare: robot cannot be chosen, comes back as a drone');
   // round reset: everyone drops in together, no choice

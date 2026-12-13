@@ -97,10 +97,15 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   let cineKey = '';
   // ---- respawn choice (3s after a loss): robot (uses a spare, 10s drop-in) or drone (4s launch) ----
   let myPick: boolean | null = null;
+  // the last pick is remembered (also across matches): drone picked last time = drone preselected next time
+  const PICK_KEY = 'aishot.pickDrone';
+  let prefDrone = (() => { try { return localStorage.getItem(PICK_KEY) === '1'; } catch { return false; } })();
+  let prefSent = false; // a new server (match/reconnect) doesn't know the remembered pick yet: tell it once per choice window
   const choose = (drone: boolean) => {
     const s = net.self; if (!s || s.alive || !(s.choice > 0)) return;
     if (!drone && !s.canRobot) return;
-    myPick = drone; net.sendChoice(drone); sfxUi();
+    myPick = drone; net.sendChoice(drone); sfxUi(); prefSent = true;
+    prefDrone = drone; try { localStorage.setItem(PICK_KEY, drone ? '1' : '0'); } catch { /* ignore */ }
   };
   addEventListener('keydown', (e) => {
     if (e.code === 'Digit1' || e.code === 'Numpad1') choose(false);
@@ -433,7 +438,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }
   };
   net.onRespawn = (yaw) => {
-    input.yaw = yaw; input.pitch = 0;
+    input.yaw = yaw; input.pitch = 0; prefSent = false;
     if (dep.active) { // touchdown: control is back this very frame
       stopDeploy();
       if (net.pred.drone) sfxDroneLaunch(); else { sfxDeploy('land'); r.landDust(net.pred.x, net.pred.y, net.pred.z); }
@@ -743,6 +748,8 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         $('spareline').textContent = choosing ? '' : out ? '예비 기체가 없어 자폭 드론으로 출격합니다 · 잔해에 내려앉으면 로봇 재조립' : `예비 기체 ${me?.lives ?? 0}대 남음 · 잔해를 회수하면 +1`;
         $('dead').classList.toggle('outall', out);
         const ch = $('choice'); ch.style.display = choosing ? 'flex' : 'none';
+        if (choosing && !prefSent) { prefSent = true; if (prefDrone && !s.asDrone && s.canRobot) { myPick = true; net.sendChoice(true); } }
+        if (!choosing) prefSent = false;
         if (choosing) {
           if (myPick !== null && myPick !== s.asDrone && s.canRobot) { /* waiting for the server to confirm */ } else myPick = null;
           const pickDrone = myPick ?? s.asDrone;
