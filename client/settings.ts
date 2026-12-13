@@ -7,12 +7,11 @@ export interface Settings {
   sfx: number;        // effects 0..1
   voice: boolean;     // announcer voice (headshot)
   fov: number;        // degrees
-  quality: 'auto' | 'high' | 'low';
   stats: boolean;     // network/fps line
   assist: boolean;    // fire-held aim assist
   deploy: boolean;    // drop-in scene while waiting to respawn
 }
-const DEF: Settings = { sens: 2.2, touchSens: 5.5, scopeSens: 1, volume: 0.8, sfx: 1, voice: true, fov: 90, quality: 'auto', stats: true, assist: true, deploy: true };
+const DEF: Settings = { sens: 2.2, touchSens: 5.5, scopeSens: 1, volume: 0.8, sfx: 1, voice: true, fov: 90, stats: true, assist: true, deploy: true };
 const KEY = 'aishot.settings';
 
 function load(): Settings {
@@ -20,6 +19,7 @@ function load(): Settings {
   try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* ignore */ }
   const old = Number(localStorage.getItem('aishot.sens')); // migrate the earlier single slider
   if (s.sens === undefined && old > 0) s.sens = old * 1000;
+  delete (s as any).quality; // graphics quality is automatic now (the option was removed): ignore an old saved choice
   return { ...DEF, ...s };
 }
 export const settings: Settings = load();
@@ -43,7 +43,6 @@ const ROWS: Row[] = [
   { k: 'assist', label: '연사 에임 보정' },
   { k: 'deploy', label: '투입 연출' },
   { k: 'stats', label: '핑/FPS 표시' },
-  { k: 'quality', label: '그래픽 품질', opts: [['auto', '자동'], ['high', '높음'], ['low', '낮음·빠름']] },
 ];
 
 /** Build the settings controls into a container. */
@@ -63,7 +62,7 @@ export function buildSettingsUI(root: HTMLElement, isTouch: boolean, only?: (key
     } else if (r.opts) {
       const sel = document.createElement('div'); sel.className = 'seg';
       for (const [val, txt] of r.opts) {
-        const b = document.createElement('button'); b.textContent = txt; if (settings[r.k] === val) b.className = 'on';
+        const b = document.createElement('button'); b.textContent = txt; if ((settings[r.k] as unknown) === val) b.className = 'on';
         b.onclick = () => { setSetting(r.k, val as never); for (const c of sel.children) c.className = ''; b.className = 'on'; };
         sel.appendChild(b);
       }

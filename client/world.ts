@@ -92,7 +92,13 @@ function worldBox(b: Box, density: number, vDensity = density) {
   return geo;
 }
 
-export interface World { root: THREE.Group; sun: THREE.DirectionalLight; zones: THREE.Mesh[]; envTex: THREE.Texture | null; }
+export interface World { root: THREE.Group; sun: THREE.DirectionalLight; zones: THREE.Mesh[]; envTex: THREE.Texture | null; fog: THREE.Fog; exposure: number; envI: number; }
+/** show a built world: its group in the scene plus the scene-wide fog/sky colour/reflections/exposure it was made with */
+export function showWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, w: World) {
+  if (w.root.parent !== scene) scene.add(w.root);
+  scene.fog = w.fog; scene.background = w.fog.color; scene.environment = w.envTex; scene.environmentIntensity = w.envI;
+  renderer.toneMappingExposure = w.exposure;
+}
 const texCache = new Map<string, THREE.Texture>();
 function cachedTex(key: string, make: () => THREE.Texture) { let v = texCache.get(key); if (!v) texCache.set(key, v = make()); return v; }
 /** surface sets are drawn once per session and shared by every map */
@@ -101,8 +107,9 @@ function cached(key: string, make: () => PbrSet) { let v = setCache.get(key); if
 /** free a world built by buildWorld (geometry, per-map textures; shared surface sets stay) */
 export function disposeWorld(w: World) {
   w.root.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const mat = m.material as THREE.Material | undefined; if (mat) mat.dispose(); });
-  w.envTex?.dispose();
 }
+/** reflection maps per theme: rendered once, shared by both surface tiers of a map */
+const envCache = new Map<Theme, THREE.Texture>();
 
 export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, boxes: Box[], opts: { mobile: boolean; pbr: boolean; env: boolean; shadows: boolean; theme?: Theme; time: { value: number } }): World {
   const t = opts.theme ?? THEME_DUSK, pbr = opts.pbr;
@@ -118,12 +125,13 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, bo
   // image-based lighting: the sky (and a dark ground) pre-filtered once into an environment map. This is what gives the
   // metal its reflections and the shadows their soft sky fill. Built once per map load, costs nothing per frame.
   let envTex: THREE.Texture | null = null;
-  if (opts.env) {
+  if (opts.env && envCache.has(t)) envTex = envCache.get(t)!;
+  else if (opts.env) {
     const es = new THREE.Scene(); es.add(skyMesh(t, { value: 0 }, 3));
     const gnd = new THREE.Mesh(new THREE.CircleGeometry(250, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(t.hemiGround).multiplyScalar(0.8) })); gnd.rotation.x = -Math.PI / 2; gnd.position.y = -2; es.add(gnd);
-    const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(es, 0.02, 0.1, 500).texture; pm.dispose();
-    sceneAdd.environment = envTex; sceneAdd.environmentIntensity = t.envI;
+    const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(es, 0.02, 0.1, 500).texture; pm.dispose(); envCache.set(t, envTex);
   }
+  if (envTex) { sceneAdd.environment = envTex; sceneAdd.environmentIntensity = t.envI; }
 
   scene.add(new THREE.HemisphereLight(t.hemiSky, t.hemiGround, opts.env ? t.hemiI : t.hemiI * 2.2));
   const sun = new THREE.DirectionalLight(t.sunColor, t.sunI);
@@ -229,5 +237,5 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, bo
     const m = new THREE.Mesh(mergeGeometries(geos), sets[k]()); m.castShadow = m.receiveShadow = true; scene.add(m);
   }
   if (trims.length) scene.add(new THREE.Mesh(mergeGeometries(trims), new THREE.MeshBasicMaterial({ color: t.trim, toneMapped: false })));
-  return { root, sun, zones, envTex };
+  return { root, sun, zones, envTex, fog: sceneAdd.fog as THREE.Fog, exposure: t.exposure, envI: t.envI };
 }

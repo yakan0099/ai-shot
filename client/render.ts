@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AIM_PAD, EYE_HEIGHT, WEAPON_RANGE } from '../shared/constants';
-import { currentMap, MAP_BOXES, useMap } from '../shared/map';
+import { currentMap, MAP_BOXES, MAPS, useMap } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 import { flashTex, radialTex } from './textures';
-import { buildWorld, disposeWorld, THEMES, World } from './world';
+import { buildWorld, disposeWorld, showWorld, THEMES, World } from './world';
 import { settings } from './settings';
 import { droneGeo, robotMaterial, FoamFx, FoamView, glowMat, newFoamView, RECYCLE, robotGeo, scrapGeo, teamBadge, vmFoam } from './robot';
 import { BUILD_TICKS, NADE_R } from '../shared/constants';
@@ -70,8 +70,10 @@ export class Renderer {
   zoom = 0; baseFov = 90; scopeFov = 30;
 
   constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
-    // low-latency canvas: 'desynchronized' lets the browser show frames without waiting on the compositor
-    const attrs = { antialias: !mobile, powerPreference: 'high-performance' as const, stencil: false, alpha: false, depth: true, desynchronized: true };
+    // Frames go through the compositor in step with the display refresh (vsync). The 'desynchronized' low-latency
+    // canvas skipped that, but presents frames off the refresh (tearing, uneven frame spacing = visible stutter) for
+    // at most one refresh less latency (8 ms at 120 Hz). Smooth motion wins; ?desync=1 restores it for comparison.
+    const attrs = { antialias: !mobile, powerPreference: 'high-performance' as const, stencil: false, alpha: false, depth: true, desynchronized: /desync=1/.test(location.search) };
     let gl: WebGL2RenderingContext | null = null;
     try { gl = canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null; } catch { gl = null; }
     const r = this.renderer = new THREE.WebGLRenderer(gl ? { canvas, context: gl, antialias: !mobile, powerPreference: 'high-performance', stencil: false } : { canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
@@ -92,10 +94,11 @@ export class Renderer {
     // world look (sky, sun, reflections, surfaces, skyline). Quality tiers:
     //  PC: physically based everything (normal/roughness maps, reflections, sun shadows)
     //  phone/tablet: PBR robots + reflections, cheaper Lambert surfaces with baked contact shadows (the floor fills the screen)
-    //  'low': Lambert everywhere, no reflections
-    this.pbr = settings.quality !== 'low' && !/gfx=low/.test(location.search); // ?gfx=low: software-GPU test runs
-    this.worldOpts = { mobile, pbr: this.pbr && (!mobile || settings.quality === 'high'), env: this.pbr, shadows: !mobile, time: this.skyTime };
-    this.world = buildWorld(this.scene, r, MAP_BOXES, { ...this.worldOpts, theme: THEMES[currentMap().theme] });
+    //  slow GPU: the frame-rate guard in main.ts drops resolution, then shadows, then to the cheap surfaces
+    //  ?gfx=low: Lambert everywhere, no reflections (software-GPU test runs)
+    this.pbr = !/gfx=low/.test(location.search);
+    this.worldOpts = { mobile, pbr: this.pbr && !mobile, env: this.pbr, shadows: !mobile, time: this.skyTime };
+    this.world = this.worldFor(currentMap().id); showWorld(this.scene, r, this.world);
     this.zones = this.world.zones; this.envTex = this.world.envTex; this.builtMap = currentMap().id;
     this.playerMat = robotMaterial(this.pbr);
     // sparks
@@ -178,8 +181,20 @@ export class Renderer {
       // some drivers link lazily on first use: draw everything once into a tiny off-screen target (culling off)
       const rt = new THREE.WebGLRenderTarget(4, 4), culled: THREE.Object3D[] = [];
       for (const sc of [this.scene, this.vmScene]) sc.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
-      this.renderer.setRenderTarget(rt); this.renderer.render(this.scene, this.camera); this.renderer.render(this.vmScene, this.vmCamera); this.renderer.setRenderTarget(null);
+      this.renderer.setRenderTarget(rt); this.renderer.render(this.scene, this.camera); this.renderer.render(this.vmScene, this.vmCamera);
       for (const o of culled) o.frustumCulled = true;
+      // every other arena too: built, uploaded and drawn once now (menu time) so a round-start map swap costs nothing
+      const cur = this.world;
+      for (const m of MAPS) {
+        const w = this.worldFor(m.id); if (w === cur) continue;
+        this.scene.remove(cur.root); showWorld(this.scene, this.renderer, w);
+        w.root.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+        this.renderer.render(this.scene, this.camera);
+        for (const o of culled) o.frustumCulled = true;
+        this.scene.remove(w.root);
+        await new Promise(r => setTimeout(r, 0)); // let the menu breathe between arenas
+      }
+      this.renderer.setRenderTarget(null); showWorld(this.scene, this.renderer, cur);
       rt.dispose(); this.renderer.shadowMap.needsUpdate = true;
     } catch { /* compile errors surface on render as before */ }
     for (const o of tmp) this.scene.remove(o);
@@ -209,13 +224,31 @@ export class Renderer {
   private world!: World; private builtMap = -1; private worldOpts!: Omit<Parameters<typeof buildWorld>[3], 'theme'>;
   get worldPbr() { return this.worldOpts.pbr; }
   /** frame-rate fallback: rebuild the arena with the cheap surfaces (no normal/roughness maps, Lambert) */
-  cheapWorld() { this.worldOpts.pbr = false; this.setMap(currentMap().id, true); }
-  /** the arena changed (new round / joined a room on another map): rebuild the world look for the shared MAP_BOXES */
+  cheapWorld() {
+    this.worldOpts.pbr = false;
+    for (const [k, w] of this.worlds) if (w !== this.world) { disposeWorld(w); this.worlds.delete(k); } // the PBR versions are no longer used
+    this.setMap(currentMap().id, true);
+  }
+  /** Built arenas, kept after first use: switching maps at a round start is then only a swap (no geometry/texture
+   *  rebuild, no reflection-map render, no shader compile), so the round transition does not hitch. */
+  private worlds = new Map<string, World>();
+  private worldFor(id: number) {
+    const key = id + '|' + this.worldOpts.pbr; let w = this.worlds.get(key);
+    if (!w) {
+      const m = MAPS[id] ?? MAPS[0];
+      w = buildWorld(this.scene, this.renderer, m.boxes, { ...this.worldOpts, theme: THEMES[m.theme] });
+      this.scene.remove(w.root); this.worlds.set(key, w);
+    }
+    return w;
+  }
+  /** the arena changed (new round / joined a room on another map): swap in that map's world */
   setMap(id: number, force = false) {
     if (!force && id === this.builtMap) return;
     useMap(id); this.builtMap = id;
-    this.scene.remove(this.world.root); disposeWorld(this.world);
-    this.world = buildWorld(this.scene, this.renderer, MAP_BOXES, { ...this.worldOpts, theme: THEMES[currentMap().theme] });
+    const old = this.world;
+    this.scene.remove(old.root);
+    if (force) { for (const [k, w] of this.worlds) if (w === old) this.worlds.delete(k); disposeWorld(old); }
+    this.world = this.worldFor(id); showWorld(this.scene, this.renderer, this.world);
     this.zones = this.world.zones; this.zoneTeam = -1; this.envTex = this.world.envTex;
     this.vmScene.environment = this.envTex;
     for (const d of this.decals) d.visible = false; for (const m of this.splats) m.visible = false; // marks on the old walls

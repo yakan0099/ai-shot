@@ -60,7 +60,7 @@ export class Deploy {
   onCue: ((c: DeployCue) => void) | null = null;
 
   constructor(scene: THREE.Scene, private renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
-    const mat = robotMaterial(settings.quality !== 'low' && !/gfx=low/.test(location.search));
+    const mat = robotMaterial(!/gfx=low/.test(location.search));
     // ---- carrier (local frame: bay floor centre at the origin, nose toward -z like every model here)
     const g: THREE.BufferGeometry[] = [];
     const slab = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: number) => g.push(box(x1 - x0, y1 - y0, z1 - z0, c, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));

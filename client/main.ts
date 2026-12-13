@@ -156,15 +156,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }, 100);
   }
   // ---- settings (applied live) ----
-  let autoQuality = true, lowGfx = false;
   onSettings((st) => {
     input.sens = st.sens / 1000; input.touchSens = st.touchSens / 1000;
     setVolumes(st.volume, st.sfx, st.voice);
     r.baseFov = st.fov;
     $('stats').style.display = st.stats ? '' : 'none';
-    autoQuality = st.quality === 'auto'; lowGfx = st.quality === 'low';
-    if (st.quality === 'low') { if (r.shadows) r.disableShadows(); r.setPixelRatio(Math.min(devicePixelRatio, 0.75)); onResize(); }
-    if (st.quality === 'high') { r.setPixelRatio(Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2)); onResize(); }
   });
   // ---- ESC pause / settings menu ----
   let paused = false, wasLocked = false;
@@ -488,8 +484,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   let lastReload = 0, stepAcc = 0, wasEmptyClick = 0;
 
   let acc = 0, last = performance.now();
-  let fpsFrames = 0, fpsT = last, fps = 0, frameAvg = 16;
-  let hudT = 0, lowT = 0, highT = 0, raisedAt = -1e9, prCeil = Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2);
+  let fpsFrames = 0, fpsT = last, fps = 0;
+  let hudT = 0, raisedAt = -1e9, prCeil = Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2);
+  // frame pacing: last 240 frame intervals (p50/p99 on the stats line) and a 2 s window of missed refreshes
+  const ftRing = new Float32Array(240), ftSort = new Float32Array(240); let ftN = 0, ftP50 = 0, ftP99 = 0;
+  const pace = { t: 0, n: 0, miss: 0, skip: 1500, good: 0 };
 
   const alive0 = () => net.self?.alive !== false;
   const assist = new AimAssist();
@@ -549,10 +548,13 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     if (paused || killcam || !alive0() || net.pred.drone || net.pred.frozen > 0 || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
     acc -= TICK_MS; doTick();
   };
-  const frame = () => {
+  const frame = (vsync?: number) => {
     requestAnimationFrame(frame);
-    const now = performance.now();
-    const dt = Math.min(100, now - last); last = now;
+    // Step everything by the display's frame timestamp (when this frame's refresh began), not by when this callback
+    // happened to run: callback start jitters by a millisecond or two, the refresh does not, so motion advances by
+    // exactly one refresh per shown frame (even spacing = no micro-stutter).
+    const now = vsync && vsync > last - 50 ? vsync : performance.now();
+    const dt = Math.max(0, Math.min(100, now - last)); last = now;
     local?.pump();
     input.frame(dt);
     net.update(dt);
@@ -753,26 +755,36 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (prevReload > 0 && rl === 0 && alive0() && net.pred.ammo > 0) { const d = $('rldone'); d.className = ''; void d.offsetWidth; d.className = 'show'; sfxReloadDone(); }
       prevReload = rl;
     }
-    // fps + dynamic resolution
-    fpsFrames++; frameAvg += (dt - frameAvg) * 0.05;
-    if (now - fpsT >= 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
-    // automatic quality: aim for the display's refresh rate (PC up to 144 fps, mobile 60 fps).
-    // Lower resolution/shadows when frames are missed; raise resolution only while the target holds,
-    // and never go back above a level that already missed frames (no oscillation).
-    const budget = Math.max(refreshMs(), 1000 / (input.isTouch ? 60 : 144));
-    if (frameAvg > budget * 1.12) { lowT += dt; highT = 0; } else if (frameAvg < budget * 1.04) { highT += dt; lowT = 0; } else { lowT = highT = 0; }
-    if (lowGfx || paused) { lowT = highT = 0; } // 'high' and 'auto' both guard the frame rate (high only starts sharper)
-    if (lowT > 1000) {
-      lowT = 0; frameAvg = budget;
-      if (now - raisedAt < 6000) prCeil = Math.max(0.6, r.pixelRatio - 0.1); // that last step up was too much
-      if (r.pixelRatio > 1) { r.setPixelRatio(Math.max(1, r.pixelRatio - 0.25)); onResize(); }
-      else if (r.shadows) r.disableShadows();
-      else if (r.worldPbr) r.cheapWorld(); // physically based surfaces -> the light mobile look (robots stay PBR)
-      else if (r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.1)); onResize(); }
+    // fps + frame pacing
+    fpsFrames++; ftRing[ftN++ % 240] = dt;
+    if (now - fpsT >= 500) {
+      fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now;
+      const n = Math.min(ftN, 240); ftSort.set(ftRing); const a = ftSort.subarray(0, n).sort(); ftP50 = a[n >> 1] ?? 0; ftP99 = a[Math.floor(n * 0.99)] ?? 0;
     }
-    if (highT > 4000) {
-      highT = 0;
-      if (r.pixelRatio + 0.05 < prCeil) { r.setPixelRatio(Math.min(prCeil, r.pixelRatio + 0.1)); onResize(); raisedAt = now; }
+    // Frame-rate guard (always on): smoothness = every refresh gets a new frame. Judged on missed refreshes, not the
+    // average (an average can look fine while every few frames slip to half rate, which reads as stutter).
+    // >4% missed over 2 s: one step down (resolution > 1x, shadows, cheap surfaces, resolution to 0.6x).
+    // Resolution goes back up only after 12 s with no misses, one small step at a time, and never again above a level
+    // that missed within 10 s of being raised: no up/down oscillation (every resolution change is itself a hitch).
+    {
+      const budget = Math.max(refreshMs(), 1000 / (input.isTouch ? 60 : 144));
+      if (paused || document.body.classList.contains('deploying') || dt >= 100) { pace.t = pace.n = pace.miss = 0; pace.good = 0; }
+      else if (pace.skip > 0) pace.skip -= dt; // right after a change: let the new level settle before judging it
+      else {
+        pace.t += dt; pace.n++; if (dt > budget * 1.5) pace.miss++;
+        if (pace.t >= 2000) {
+          const rate = pace.miss / pace.n; pace.t = pace.n = pace.miss = 0;
+          if (rate > 0.04) {
+            pace.good = 0; pace.skip = 1500;
+            if (now - raisedAt < 10000) prCeil = Math.max(0.6, r.pixelRatio - 0.1); // that last step up was too much
+            if (r.pixelRatio > 1) { r.setPixelRatio(Math.max(1, r.pixelRatio - 0.25)); onResize(); }
+            else if (r.shadows) r.disableShadows();
+            else if (r.worldPbr) r.cheapWorld(); // physically based surfaces -> the light mobile look (robots stay PBR)
+            else if (r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.1)); onResize(); }
+          } else if (rate < 0.005) pace.good += 2000; else pace.good = 0;
+          if (pace.good >= 12000 && r.pixelRatio + 0.05 < prCeil) { pace.good = 0; pace.skip = 1500; r.setPixelRatio(Math.min(prCeil, r.pixelRatio + 0.1)); onResize(); raisedAt = now; }
+        }
+      }
     }
 
     hudT += dt;
@@ -819,7 +831,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         } else myPick = null;
       }
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
-      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x${r.shadows ? '' : ' 그림자off'}${r.worldPbr ? '' : ' 경량'} · 화면 ${Math.round(1000 / refreshMs())}Hz`;
+      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 프레임 ${ftP50.toFixed(1)}/${ftP99.toFixed(1)}ms · 해상도 ${r.pixelRatio.toFixed(1)}x${r.shadows ? '' : ' 그림자off'}${r.worldPbr ? '' : ' 경량'} · 화면 ${Math.round(1000 / refreshMs())}Hz`;
       if (input.keys.has('Tab')) showBoard(); else $('board').style.display = 'none';
     }
   };
