@@ -34,7 +34,7 @@ const TEAM_PAINT = [0xb3261e, 0x1f5fcf];  // armour plates painted in the team c
 export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; glow: THREE.BufferGeometry; }
 /** the robot split into the modules it is assembled from (same boxes as the merged model, in robot-local positions) */
 export interface RobotParts { core: THREE.BufferGeometry; chest: THREE.BufferGeometry; shoulderL: THREE.BufferGeometry; shoulderR: THREE.BufferGeometry; head: THREE.BufferGeometry; armR: THREE.BufferGeometry; armL: THREE.BufferGeometry; tank: THREE.BufferGeometry; launcher: THREE.BufferGeometry;
-  glowHead: THREE.BufferGeometry; glowChest: THREE.BufferGeometry; glowShoulders: THREE.BufferGeometry; glowTank: THREE.BufferGeometry; glowLauncher: THREE.BufferGeometry; leg: THREE.BufferGeometry; }
+  glowHead: THREE.BufferGeometry; glowChest: THREE.BufferGeometry; glowShoulders: THREE.BufferGeometry; glowTank: THREE.BufferGeometry; glowLauncher: THREE.BufferGeometry; leg: THREE.BufferGeometry; legUpper: THREE.BufferGeometry; legLower: THREE.BufferGeometry; poseArm: THREE.BufferGeometry; poseFist: THREE.BufferGeometry; }
 const cache: (RobotGeo | null)[] = [null, null];
 const partCache: (RobotParts | null)[] = [null, null];
 function partLists(mate: number) {
@@ -58,6 +58,10 @@ function partLists(mate: number) {
       box(0.06, 0.2, 0.05, C.joint, 0, -0.55, 0.09),             // calf piston
       box(0.14, 0.07, 0.27, C.deep, 0, -0.765, -0.04),           // foot
     ],
+    legUpper: [box(0.13, 0.36, 0.15, paint, 0, -0.18, 0), box(0.03, 0.22, 0.01, paint, 0, -0.18, -0.08)], // thigh + stripe (pivot: hip)
+    legLower: [box(0.14, 0.08, 0.16, C.panel, 0, -0.39, -0.01), box(0.1, 0.34, 0.12, C.base, 0, -0.57, 0.02), box(0.06, 0.2, 0.05, C.joint, 0, -0.55, 0.09), box(0.14, 0.07, 0.27, C.deep, 0, -0.765, -0.04)], // knee..foot (hip-relative)
+    poseArm: [box(0.12, 0.12, 0.12, C.joint, 0, -0.02, 0), box(0.1, 0.36, 0.11, C.base, 0, -0.22, 0), box(0.09, 0.08, 0.1, C.joint, 0, -0.43, 0), box(0.09, 0.32, 0.1, C.base, 0, -0.62, 0)], // straight arm from the shoulder joint
+    poseFist: [box(0.13, 0.12, 0.13, C.deep, 0, -0.84, 0)],
     glowHead: [box(0.13, 0.028, 0.02, glowC, 0, 1.645, -0.168), box(0.012, 0.028, 0.2, glowC, 0.1, 1.66, 0.01), box(0.012, 0.028, 0.2, glowC, -0.1, 1.66, 0.01)], // visor slit + head side lines
     glowChest: [box(0.03, 0.17, 0.012, glowC, 0.13, 1.28, -0.178, -0.12), box(0.03, 0.17, 0.012, glowC, -0.13, 1.28, -0.178, -0.12)],
     glowShoulders: [box(0.16, 0.025, 0.012, glowC, 0.31, 1.38, -0.125), box(0.16, 0.025, 0.012, glowC, -0.31, 1.38, -0.125)],

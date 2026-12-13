@@ -7,18 +7,24 @@
 // of programs the renderer already uses (vertex-coloured Lambert/Basic, sprites, one line material).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DRONE_EYE, EYE_HEIGHT } from '../shared/constants';
+import { DEPLOY_TICKS, DRONE_EYE, EYE_HEIGHT, TICK_MS } from '../shared/constants';
 import { raycastMap } from '../shared/physics';
 import { box, cyl, droneGeo, glowMat, robotParts, RobotParts } from './robot';
 import { radialTex } from './textures';
 
-export type DeployCue = 'clank' | 'power' | 'hatch' | 'drop' | 'retro' | 'spin' | 'weld' | 'lights' | 'count' | 'check';
+export type DeployCue = 'clank' | 'power' | 'hatch' | 'drop' | 'retro' | 'spin' | 'weld' | 'lights' | 'count' | 'check' | 'impact';
 export interface DeployPose { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; done: boolean; }
 export interface DeployHud { cap: string; sub: string; lines: string[]; count: string; }
 
 const HULL = 0x56606b, HULL2 = 0x6c7681, RIB = 0x30363e, STRIPE = 0x1f5fcf, HAZ_Y = 0xe0b020, HAZ_K = 0x15171a;
-/** robot timeline (s) */
-export const ROBOT_T = { dur: 10, inside: 1.4, assemble: 2.2, check: 5.9, ready: 6.6, hatch: 7.2, drop: 7.6, chase: 8.4, land: 9.6, H: 55 };
+/** robot timeline (s), fitted to the server's drop-in length: the tail (countdown, fall, hero landing) keeps its
+ *  timing and the assembly takes whatever is left */
+function robotTimeline(dur: number) {
+  const land = dur - 1.2, drop = land - 1.2, hatch = drop - 0.35, ready = drop - 0.75, check = ready - 0.6;
+  const inside = Math.min(1.4, dur * 0.125), assemble = inside + Math.min(0.8, dur * 0.0625);
+  return { dur, inside, assemble, pscale: (check - 0.2 - assemble) / 3.7, check, ready, hatch, drop, chase: drop + 0.6, land, hold: land + 0.5, rise: land + 0.85, cut: dur - 0.06, H: 55 };
+}
+export const ROBOT_T = robotTimeline(DEPLOY_TICKS * TICK_MS / 1000);
 /** drone timeline (s) */
 export const DRONE_T = { dur: 4, slide: 0.8, hatch: 1.6, drop: 2.0, chase: 2.3, land: 3.5, H: 22, back: 12 };
 
@@ -38,6 +44,8 @@ export class Deploy {
   private strobe: THREE.MeshBasicMaterial; private ceilLight: THREE.MeshBasicMaterial; private engine: THREE.MeshBasicMaterial;
   private crane: THREE.Mesh; private wallArms: THREE.Mesh[] = []; private clamps: THREE.Mesh; private sled: THREE.Mesh;
   private robot = new THREE.Group(); private parts: Part[] = [];
+  private assembled = new THREE.Group(); private pose = new THREE.Group(); private torso!: THREE.Group; private restArms = new THREE.Group();
+  private armFist!: THREE.Group; private armUp!: THREE.Group; private slung!: THREE.Group; private legsPose!: { hip: THREE.Group; knee: THREE.Group }[];
   private glows: { m: THREE.Mesh; on: number }[] = [];
   private drone = new THREE.Group(); private rotors: THREE.Mesh[] = [];
   private flare: THREE.Sprite[] = []; private sparks: { s: THREE.Sprite; life: number }[] = [];
@@ -117,20 +125,35 @@ export class Deploy {
       geo.computeBoundingBox(); const c = new THREE.Vector3(); geo.boundingBox!.getCenter(c); if (pos) c.add(new THREE.Vector3(...pos));
       this.robot.add(holder); this.parts.push({ key, mesh: holder, from, t0, t1, ceil, c, done: false });
     };
-    const A = ROBOT_T.assemble;
-    add('legL', P.leg, [-1.95, 0.25, 2.3], A + 0.0, A + 0.5, false, [-0.1, 0.8, 0]);
-    add('legR', P.leg, [1.95, 0.25, 2.3], A + 0.25, A + 0.75, false, [0.1, 0.8, 0]);
-    add('core', P.core, [0, 2.4, 0], A + 0.7, A + 1.15, true);
-    add('chest', P.chest, [0, 2.3, 0], A + 1.15, A + 1.6, true);
-    add('shoulderL', P.shoulderL, [-1.8, 0.1, 0.2], A + 1.6, A + 1.95);
-    add('shoulderR', P.shoulderR, [1.8, 0.1, 0.2], A + 1.75, A + 2.1);
-    add('armR', P.armR, [1.85, -0.35, -1.7], A + 2.1, A + 2.45);
-    add('armL', P.armL, [-1.85, -0.35, -1.4], A + 2.25, A + 2.6);
-    add('launcher', P.launcher, [1.75, -0.4, -1.2], A + 2.45, A + 2.85);
-    add('tank', P.tank, [0, -0.55, 3.0], A + 2.75, A + 3.1);
-    add('head', P.head, [0, 2.2, 0], A + 3.05, A + 3.4, true);
+    const A = ROBOT_T.assemble, S = ROBOT_T.pscale;
+    add('legL', P.leg, [-1.95, 0.25, 2.3], A + 0.0 * S, A + 0.5 * S, false, [-0.1, 0.8, 0]);
+    add('legR', P.leg, [1.95, 0.25, 2.3], A + 0.25 * S, A + 0.75 * S, false, [0.1, 0.8, 0]);
+    add('core', P.core, [0, 2.4, 0], A + 0.7 * S, A + 1.15 * S, true);
+    add('chest', P.chest, [0, 2.3, 0], A + 1.15 * S, A + 1.6 * S, true);
+    add('shoulderL', P.shoulderL, [-1.8, 0.1, 0.2], A + 1.6 * S, A + 1.95 * S);
+    add('shoulderR', P.shoulderR, [1.8, 0.1, 0.2], A + 1.75 * S, A + 2.1 * S);
+    add('armR', P.armR, [1.85, -0.35, -1.7], A + 2.1 * S, A + 2.45 * S);
+    add('armL', P.armL, [-1.85, -0.35, -1.4], A + 2.25 * S, A + 2.6 * S);
+    add('launcher', P.launcher, [1.75, -0.4, -1.2], A + 2.45 * S, A + 2.85 * S);
+    add('tank', P.tank, [0, -0.55, 3.0], A + 2.75 * S, A + 3.1 * S);
+    add('head', P.head, [0, 2.2, 0], A + 3.05 * S, A + 3.4 * S, true);
     const glow = (geo: THREE.BufferGeometry, on: number) => { const m = new THREE.Mesh(geo, glowMat); this.robot.add(m); this.glows.push({ m, on }); };
-    glow(P.glowTank, A + 3.15); glow(P.glowHead, A + 3.45); glow(P.glowChest, A + 3.55); glow(P.glowShoulders, A + 3.62); glow(P.glowLauncher, A + 3.66);
+    glow(P.glowTank, A + 3.15 * S); glow(P.glowHead, A + 3.45 * S); glow(P.glowChest, A + 3.55 * S); glow(P.glowShoulders, A + 3.62 * S); glow(P.glowLauncher, A + 3.66 * S);
+    // landing model (same parts, jointed): hips/knees, a torso that leans, straight arms for the hero landing
+    this.assembled.add(...this.robot.children); this.robot.add(this.assembled, this.pose);
+    const T = new THREE.Group(); T.position.y = 0.8; const inner = new THREE.Group(); inner.position.y = -0.8; T.add(inner); this.pose.add(T); this.torso = T;
+    for (const geo of [P.core, P.chest, P.shoulderL, P.shoulderR, P.head, P.tank]) inner.add(new THREE.Mesh(geo, mat));
+    for (const geo of [P.glowHead, P.glowChest, P.glowShoulders, P.glowTank]) inner.add(new THREE.Mesh(geo, glowMat));
+    this.restArms.add(new THREE.Mesh(P.armR, mat), new THREE.Mesh(P.armL, mat), new THREE.Mesh(P.launcher, mat), new THREE.Mesh(P.glowLauncher, glowMat)); inner.add(this.restArms);
+    const mkArm = (x: number) => { const g = new THREE.Group(); g.position.set(x, 1.38, 0); g.add(new THREE.Mesh(P.poseArm, mat), new THREE.Mesh(P.poseFist, mat)); g.visible = false; inner.add(g); return g; };
+    this.armFist = mkArm(0.33); this.armUp = mkArm(-0.33);
+    { // both hands are busy: the launcher is slung across the back
+      const lg = new THREE.Group(); const lm = new THREE.Mesh(P.launcher, mat), lw = new THREE.Mesh(P.glowLauncher, glowMat);
+      lm.position.set(-0.12, -1.2, 0.5); lw.position.copy(lm.position); lg.add(lm, lw); lg.position.set(0, 1.2, 0.42); lg.rotation.set(0, Math.PI / 2, 0.55); lg.visible = false; inner.add(lg); this.slung = lg;
+    }
+    const mkLeg = (x: number) => { const hip = new THREE.Group(); hip.position.set(x, 0.8, 0); hip.add(new THREE.Mesh(P.legUpper, mat)); const knee = new THREE.Group(); knee.position.y = -0.39; const low = new THREE.Mesh(P.legLower, mat); low.position.y = 0.39; knee.add(low); hip.add(knee); this.pose.add(hip); return { hip, knee }; };
+    this.legsPose = [mkLeg(-0.1), mkLeg(0.1)];
+    this.pose.visible = false;
     const tex = radialTex('rgba(255,220,150,1)', 'rgba(255,120,40,0)');
     const addSprite = (parent: THREE.Object3D) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); parent.add(s); return s; };
     for (let i = 0; i < 2; i++) { const s = addSprite(this.robot); s.scale.set(0.5, 1.1, 1); s.position.set(i ? 0.1 : -0.1, -0.15, 0); this.flare.push(s); }
@@ -176,6 +199,7 @@ export class Deploy {
     for (let i = 0; i < this.streakPos.length; i += 6) this.seedStreak(i, x, y + H, z, true);
   }
   stop() { this.active = false; this.root.visible = false; }
+  get spot() { return { x: this.sx, y: this.sy, z: this.sz }; }
   get time() { return this.t; }
 
   /** caption / countdown / system-check lines for the overlay */
@@ -265,10 +289,24 @@ export class Deploy {
     return { x: cx, y: cy, z: cz, yaw: lerpAng(lk.yaw, this.yaw, k2), pitch: lk.pitch * (1 - k2) };
   }
 
+  private hipDrop = 0;
+  /** superhero landing (w = 0 standing .. 1 full pose): right knee down with the shin flat behind, left foot planted
+   *  forward, torso leaning in, right fist on the ground, left arm (with the launcher) raised back for balance */
+  private heroPose(w: number, armsOut: boolean) {
+    const [L, Rg] = this.legsPose;
+    this.hipDrop = 0.38 * w;
+    L.hip.rotation.set(1.35 * w, 0, 0.08 * w); L.knee.rotation.x = -1.35 * w;     // left: thigh forward, shin straight down (foot planted)
+    Rg.hip.rotation.set(-0.15 * w, 0, -0.05 * w); Rg.knee.rotation.x = -1.4 * w;  // right: thigh down, shin flat behind (knee on the ground)
+    this.torso.rotation.set(-0.75 * w, 0.22 * w, -0.05 * w);
+    this.restArms.visible = !armsOut; this.armFist.visible = this.armUp.visible = this.slung.visible = armsOut;
+    this.armFist.rotation.set(1.25, 0, 0.12);                                         // fist planted on the ground, ahead of the knee
+    this.armUp.rotation.set(-2.05, 0, -0.6);                                          // raised up and back for balance
+  }
+
   private updateRobot(dtMs: number): DeployPose {
     const R = ROBOT_T, t = Math.min(this.t, R.dur), dt = dtMs / 1000;
     this.cue(0, R.inside, 'lights'); this.cue(1, R.ready, 'count'); this.cue(2, R.ready + 0.33, 'count'); this.cue(3, R.ready + 0.66, 'count');
-    this.cue(4, R.hatch, 'hatch'); this.cue(5, R.drop, 'drop'); this.cue(6, R.land - 0.16, 'retro'); this.cue(7, R.check - 0.3, 'power'); this.cue(8, R.check, 'check');
+    this.cue(4, R.hatch, 'hatch'); this.cue(5, R.drop, 'drop'); this.cue(6, R.land - 0.16, 'retro'); this.cue(9, R.land, 'impact'); this.cue(7, R.check - 0.3, 'power'); this.cue(8, R.check, 'check');
     this.carrierAt(t, R.H, 0, R.drop);
     // bay: ceiling panels switch on (with a flicker), red strobe from the countdown, doors at the hatch time
     this.ceilLight.color.setScalar(t < R.inside ? 0 : Math.min(1, (t - R.inside) / 0.5) * (Math.random() < 0.08 && t < R.inside + 0.6 ? 0.3 : 1));
@@ -305,9 +343,13 @@ export class Deploy {
     }
     const fall = ss(R.drop, R.drop + 0.15, t) * (1 - ss(R.land - 0.1, R.land, t));
     this.robot.position.set(rxp, ryp, rzp);
-    const crouch = t > R.land ? Math.sin(Math.min(1, (t - R.land) / 0.18) * Math.PI) * 0.12 : 0;
-    this.robot.scale.set(1, 1 - crouch, 1);
+    this.robot.scale.set(1, 1, 1);
     this.robot.rotation.set(fall * 0.22, this.yaw, 0, 'YXZ');
+    this.assembled.visible = t < R.drop; this.pose.visible = t >= R.drop;
+    this.heroPose(t < R.land ? 0.25 * ss(R.land - 0.35, R.land, t) // tuck before touchdown
+      : t < R.hold ? Math.min(1.08, 0.25 + (t - R.land) / 0.09 * 0.83) - Math.max(0, Math.min(0.08, (t - R.land - 0.09) * 0.7)) // slam, small overshoot, settle
+        : 1 - ss(R.hold, R.rise, t), t >= R.land && t < R.hold + (R.rise - R.hold) * 0.5); // rise; arms back halfway up
+    if (t >= R.land) this.robot.position.y = this.sy - this.hipDrop;
     const burn = t > R.land - 0.18 && t < R.land + 0.02;
     for (const s of this.flare) { s.visible = burn; s.scale.set(0.45 + Math.random() * 0.15, 1.1 + Math.random() * 0.5, 1); }
     for (const e of this.escorts) e.visible = t < R.inside || t > R.drop;
@@ -337,10 +379,19 @@ export class Deploy {
       const b = this.look(cam[0], cam[1], cam[2], rxp + this.fx * 2, ryp + 0.9 - 4 * (1 - u), rzp + this.fz * 2);
       lk = { yaw: lerpAng(a.yaw, b.yaw, k1), pitch: a.pitch + (b.pitch - a.pitch) * k1 };
     }
-    // 7. touchdown: swoop into the robot's head and turn to its facing
-    const k2 = ss(R.land, R.dur, t);
+    // 7. hero landing: the camera swings round to the front-right, low, while it lands and holds the pose
+    if (t >= R.land) {
+      const k = ss(R.land, R.land + 0.3, t), push = ss(R.hold, R.cut, t) * 0.5;
+      const hx = this.sx + this.rx * (2.2 - push) + this.fx * (0.6 - push * 0.2), hy = this.sy + 0.7 + push * 0.4, hz = this.sz + this.rz * (2.2 - push) + this.fz * (0.6 - push * 0.2);
+      const hc = this.clampCam(this.sx, this.sy + 0.8, this.sz, hx, hy, hz);
+      cam = [cam[0] + (hc[0] - cam[0]) * k, cam[1] + (hc[1] - cam[1]) * k, cam[2] + (hc[2] - cam[2]) * k];
+      const hl = this.look(cam[0], cam[1], cam[2], this.sx + this.fx * 0.15, this.sy + 0.55 + push * 0.5, this.sz + this.fz * 0.15);
+      lk = { yaw: lerpAng(lk.yaw, hl.yaw, k), pitch: lk.pitch + (hl.pitch - lk.pitch) * k };
+    }
+    // 8. cut to the first-person view at the spawn
+    const k2 = t >= R.cut ? 1 : 0;
     const f = this.finish(cam[0], cam[1], cam[2], lk, k2, EYE_HEIGHT);
-    this.robot.visible = k2 < 0.65;
+    this.robot.visible = k2 < 1;
     this.moveStreaks(f.x, f.y, f.z, vy, dt, fall);
     const roll = Math.sin(t * 9) * 0.02 * fall;
     return { ...f, roll: roll * (1 - k2), done: this.t >= R.dur };
