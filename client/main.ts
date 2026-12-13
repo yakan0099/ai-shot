@@ -19,20 +19,43 @@ import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxF
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
 
-// Display refresh interval, measured from requestAnimationFrame while frames are cheap (menu) and
-// lowered later if the game ever sees faster frames. Automatic quality aims for this rate.
-let refreshEst = 1000 / 60;
+// Display refresh interval. Automatic quality aims for this rate, so it must be the DISPLAY's rate, never the rate the
+// game happens to reach: if it read 60 Hz on a 120 Hz screen, the frame guard would call 60 fps "perfect", never lower
+// quality, even raise the resolution, and the game would stay at 60 for good (the v1.9.x PC 60 fps bug).
+// Measured from requestAnimationFrame timestamps only while frames are cheap: the idle menu after the scene is
+// prepared, a short idle check at match start if the menu was skipped quickly, and game frames (which can only show the
+// display is faster, never slower). Each estimate = 25th percentile of the last 90 intervals; the fastest one wins.
+let refreshEst = 1000 / 60, refreshN = 0; // refreshN = clean samples behind the estimate
+const rfIv: number[] = [];
+function refreshSample(d: number) {
+  if (!(d > 2 && d < 50)) return;
+  rfIv.push(d); if (rfIv.length > 90) rfIv.shift(); refreshN++;
+  if (rfIv.length >= 30 && refreshN % 10 === 0) { const a = rfIv.slice().sort((x, y) => x - y), e = a[Math.floor(a.length * 0.25)]; refreshEst = refreshN === 30 ? e : Math.min(refreshEst, e); }
+}
 {
-  const iv: number[] = []; let l = 0;
+  let l = 0;
   const probe = (t: number) => {
-    if (l) { const d = t - l; if (d > 2 && d < 50) iv.push(d); }
-    l = t;
-    if (iv.length >= 30 && iv.length % 10 === 0) { const a = iv.slice(-90).sort((x, y) => x - y), e = a[Math.floor(a.length * 0.25)]; refreshEst = iv.length === 30 ? e : Math.min(refreshEst, e); }
-    if (iv.length < 600) requestAnimationFrame(probe);
+    if ((window as any).__gfxReady && document.getElementById('menu')!.style.display !== 'none') { if (l) refreshSample(t - l); l = t; } else l = 0;
+    requestAnimationFrame(probe);
   };
   requestAnimationFrame(probe);
 }
+/** idle frames (nothing drawn) until the display rate is known; called at match start, costs ~0.3 s only if the menu was left very quickly */
+function measureRefresh(): Promise<void> {
+  if (refreshN >= 60) return Promise.resolve();
+  return new Promise(res => { let l = 0, k = 0; const f = (t: number) => { if (l) refreshSample(t - l); l = t; if (++k < 40 && refreshN < 60) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); setTimeout(res, 800); });
+}
 const refreshMs = () => refreshEst;
+/** PC whose screen/browser shows only ~60 frames a second: 120 fps is impossible no matter what the game does */
+const isTouchDev = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const displayCapped = () => !isTouchDev && refreshN >= 60 && refreshEst > 1000 / 85;
+(window as any).__refresh = () => ({ hz: 1000 / refreshEst, n: refreshN, capped: displayCapped() });
+// menu notice: says plainly when the cap is the screen/browser (the game cannot draw faster than the display shows)
+setInterval(() => {
+  const w = document.getElementById('hzwarn'); if (!w) return;
+  const on = displayCapped(); w.style.display = on ? 'block' : 'none';
+  if (on) w.querySelector('b')!.textContent = `${Math.round(1000 / refreshEst)}Hz`;
+}, 500);
 
 const PRESETS: Record<string, LinkParams> = {
   '0': { latencyMs: 0, jitterMs: 0, lossPct: 0 },
@@ -106,6 +129,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     input.buttons = () => base() | (performance.now() - nadeTapAt < 120 ? BTN.NADE : 0);
   }
   const r = await prepareRenderer();
+  await measureRefresh();
   // drop-in scene: plays inside the respawn wait toward the landing spot the server picked; never delays the spawn
   const dep = new Deploy(r.scene, r.renderer, r.camera);
   let landed = false; // the hero landing already played its impact (sound + dust) before the spawn
@@ -767,6 +791,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }
     // fps + frame pacing
     fpsFrames++; ftRing[ftN++ % 240] = dt;
+    if (!paused && rawDt < 1000) refreshSample(rawDt); // a faster display shows up here too (e.g. window moved to a 144 Hz screen)
     if (now - fpsT >= 500) {
       fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now;
       const n = Math.min(ftN, 240); ftSort.set(ftRing); const a = ftSort.subarray(0, n).sort(); ftP50 = a[n >> 1] ?? 0; ftP99 = a[Math.floor(n * 0.99)] ?? 0;
@@ -792,6 +817,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
             else if (r.shadows) r.disableShadows();
             else if (r.worldPbr) r.cheapWorld(); // physically based surfaces -> the light mobile look (robots stay PBR)
             else if (r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.1)); onResize(); }
+            else { // already at the lightest level and still missing: the screen itself is slower than the estimate
+              // (window moved to a slower monitor): re-learn the rate so quality can climb back instead of sitting at the bottom
+              const n = Math.min(ftN, 240), q = Array.from(ftRing.subarray(0, n)).sort((x, y) => x - y)[Math.floor(n * 0.25)];
+              if (q > refreshEst * 1.6) { refreshEst = q; rfIv.length = 0; }
+            }
           } else if (rate < 0.005) pace.good += 2000; else pace.good = 0;
           if (pace.good >= 12000 && r.pixelRatio + 0.05 < prCeil) { pace.good = 0; pace.skip = 1500; r.setPixelRatio(Math.min(prCeil, r.pixelRatio + 0.1)); onResize(); raisedAt = now; }
         }
@@ -842,7 +872,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         } else myPick = null;
       }
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
-      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 프레임 ${ftP50.toFixed(1)}/${ftP99.toFixed(1)}ms · 해상도 ${r.pixelRatio.toFixed(1)}x${r.shadows ? '' : ' 그림자off'}${r.worldPbr ? '' : ' 경량'} · 화면 ${Math.round(1000 / refreshMs())}Hz`;
+      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 프레임 ${ftP50.toFixed(1)}/${ftP99.toFixed(1)}ms · 해상도 ${r.pixelRatio.toFixed(1)}x${r.shadows ? '' : ' 그림자off'}${r.worldPbr ? '' : ' 경량'} · 화면 ${Math.round(1000 / refreshMs())}Hz${displayCapped() ? '(모니터·브라우저 한도)' : !input.isTouch && fps > 0 && fps < 0.8 * 1000 / refreshMs() ? ' 렌더부하' : ''}`;
       if (input.keys.has('Tab')) showBoard(); else $('board').style.display = 'none';
     }
   };

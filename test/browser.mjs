@@ -7,7 +7,7 @@ async function run(label, ctxOpts, mode) {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(mode === 'standalone' ? 'file:///root/ai-shot/dist/standalone.html' : 'http://localhost:8080/'); await page.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 });
+  await page.goto(mode === 'standalone' ? new URL('../dist/standalone.html', import.meta.url).href : 'http://localhost:8080/'); await page.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 });
   await page.$eval('#ping', (e, v) => { e.value = v; }, '80');
   await page.click('#play');
   await page.waitForFunction(() => window.__aishot && window.__aishot.net.connected && getComputedStyle(document.getElementById('matching')).display === 'none', null, { timeout: 15000 });
@@ -31,6 +31,7 @@ async function run(label, ctxOpts, mode) {
   }
   await page.screenshot({ path: `${out}/shot-${label}.png` });
   console.log(label, JSON.stringify(info), 'errors:', errors.length ? errors : 'none');
+  if (errors.length) process.exitCode = 1;
   await ctx.close();
 }
 await run('pc-online', { viewport: { width: 1280, height: 720 } }, 'online');
