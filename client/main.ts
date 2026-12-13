@@ -14,6 +14,7 @@ import { currentMap, mapId, TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
 import { orientButton, applySavedOrientation } from './orient';
+import { introWanted, showIntro } from './intro';
 import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, driveHum, sfxArmorShift, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -933,12 +934,16 @@ $('play').onclick = async () => {
   catch { start('local', '서버에 연결할 수 없어 봇전으로 시작합니다'); }
 };
 $('online').onclick = () => { if (!starting) { starting = true; start('local'); } };
+// comic-style story intro: first visit only (skip any time); the menu's 스토리 button replays it; its last page starts the war
+const story = () => showIntro($('intro'), { onFlip: () => { initAudio(); sfxUi('click'); }, onStart: () => { initAudio(); $('play').click(); } });
+$('storybtn').onclick = story;
 $('rangebtn').onclick = () => start('range');
 // UI sounds for every button (menu, pause, range panel)
 document.addEventListener('pointerdown', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b) { initAudio(); sfxUi('click'); } }, true);
 document.addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b && (e as PointerEvent).pointerType === 'mouse') sfxUi('hover'); });
 // came back from the pause menu's "shooting range" button: highlight it (audio and mouse lock need a click to start)
 if (sessionStorage.getItem('aishot.next') === 'range') { sessionStorage.removeItem('aishot.next'); showSettings(true); $('rangebtn').classList.add('pulse'); }
+else if (introWanted()) story();
 if (window.AI_SHOT_ONLINE || window.AI_SHOT_WS) {
   void 0;
 }

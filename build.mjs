@@ -17,6 +17,8 @@ if (what === 'client' || what === 'all') {
   fs.writeFileSync('dist/public/index.html', html.replace('<!--APP-->', '<!--ONLINE--><script src="app.js"></script>'));
   // single-file build (offline practice; works without a server)
   fs.writeFileSync('dist/standalone.html', html.replace('<!--APP-->', () => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`));
+  // story intro panels: separate compressed images next to every page that can show them (loaded lazily, never inlined)
+  for (const d of ['dist/public/intro', 'dist/intro', 'docs/intro']) { fs.mkdirSync(d, { recursive: true }); for (const f of fs.readdirSync('client/intro')) fs.copyFileSync(`client/intro/${f}`, `${d}/${f}`); }
   console.log('client', (js.length / 1024).toFixed(0), 'KB');
 }
 if (what === 'server' || what === 'all') {

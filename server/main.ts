@@ -43,7 +43,8 @@ const server = http.createServer((req, res) => {
   if (!full.startsWith(dir + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) { res.writeHead(404); res.end(); return; }
   let body: Buffer | string = fs.readFileSync(full);
   if (file === 'index.html') body = body.toString().replace('<!--ONLINE-->', '<script>window.AI_SHOT_ONLINE=true</script>');
-  res.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+  const img = file.endsWith('.webp');
+  res.writeHead(200, { 'content-type': img ? 'image/webp' : file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8', 'cache-control': img ? 'public, max-age=86400' : 'no-cache' });
   res.end(body);
 });
 

@@ -51,11 +51,38 @@ function seg(a: number[], b: number[], w: number, d: number, color: number, tape
 /** joint drum along the x axis */
 function joint(r: number, len: number, color: number, x: number, y: number, z: number) { return cyl(r, len, color, x, y, z, 0, Math.PI / 2, 12); }
 
-// dark gunmetal body (sleek, glossy) with team-painted armour: red vs blue must still read at a glance
-const C = { base: 0x2b3038, panel: 0x4a515b, deep: 0x15181c, metal: 0x8b939e, joint: 0x1f2329, chrome: 0xa9b1bb };
-METAL.set(C.base, 0.85).set(C.panel, 0.75).set(C.deep, 0.6).set(C.metal, 1).set(C.joint, 0.9).set(C.chrome, 1);
-const TEAM = [0xff3b30, 0x3d9bff];        // glow strips: enemy red, my team blue
-const TEAM_PAINT = [0x8f1f1a, 0x1b4fb8];  // deep candy-metallic paint (sleek, not toy-bright); the glow strips carry the bright team colour  // armour plates painted in the team colour: red vs blue at a glance
+/** cylinder from point a to point b (hoses, arm bands) */
+function tube(a: number[], b: number[], r: number, color: number, seg = 8) {
+  _dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const len = _dir.length(); _dir.normalize();
+  const g = new THREE.CylinderGeometry(r, r, len, seg);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(_up, _dir)));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); return colored(g, color);
+}
+const lerp3 = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/** ring around the a->b limb axis at t (len long along the axis) */
+function band(a: number[], b: number[], t: number, r: number, len: number, color: number) {
+  _dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+  const c = lerp3(a, b, t), h = len / 2;
+  return tube([c[0] - _dir.x * h, c[1] - _dir.y * h, c[2] - _dir.z * h], [c[0] + _dir.x * h, c[1] + _dir.y * h, c[2] + _dir.z * h], r, color, 14);
+}
+/** corrugated hose through the given points (tube + ribs) */
+function hose(pts: number[][], r: number, color: number, rib: number) {
+  const out: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    out.push(tube(pts[i], pts[i + 1], r, color, 8));
+    if (!LOW) for (const t of [0.2, 0.5, 0.8]) out.push(band(pts[i], pts[i + 1], t, r * 1.3, r * 0.9, rib));
+  }
+  return out;
+}
+
+// v2.0 "Reentry" frame (from the owner's concept art, Reentry_v11.pdf): near-black graphite armour with light-grey
+// matte accent panels, a tall smooth head with three stacked sensor lights, a big foam-agent canister on the back with
+// a yellow sight window and a ribbed hose, and a glowing team arm band on each upper arm. Team colour lives in the
+// glow (arm bands, head lights, chest core, back strips) so red vs blue still reads at a glance.
+const C = { base: 0x2a2f37, panel: 0x3a4049, deep: 0x15181c, metal: 0x474e58, joint: 0x1c2025, chrome: 0xa9b1bb, accent: 0x868c95 };
+METAL.set(C.base, 0.8).set(C.panel, 0.72).set(C.deep, 0.55).set(C.metal, 0.95).set(C.joint, 0.9).set(C.chrome, 1).set(C.accent, 0.3);
+const TEAM = [0xff3b30, 0x3d9bff];        // glow: enemy red, my team blue
+const TEAM_PAINT = [0x8f1f1a, 0x1b4fb8];  // deep candy-metallic paint (drones)
 METAL.set(TEAM_PAINT[0], 0.72).set(TEAM_PAINT[1], 0.72);
 
 export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; glow: THREE.BufferGeometry; }
@@ -66,25 +93,24 @@ const cache: (RobotGeo | null)[] = [null, null, null, null];
 /** building the far-away version (plain boxes, ~10x fewer triangles) */
 let LOW = false;
 const partCache: (RobotParts | null)[] = [null, null];
-/** Own design ("Warden" frame): tall and slim, narrow waist, wedge chest, long visor head with a single eye slit,
- *  foam-agent tank on the back. Robot-local: feet at y 0, facing -z; legs are hip-relative (pivot y 0.8). */
+/** Robot-local: feet at y 0, facing -z; legs are hip-relative (pivot y 0.8). */
 function partLists(mate: number) {
-  const paint = TEAM_PAINT[mate], glowC = TEAM[mate];
+  const acc = C.accent, glowC = TEAM[mate];
   // arm chains: shoulder -> elbow -> hand on the launcher grip / foregrip
-  const shR = [0.31, 1.36, 0.0], elR = [0.33, 1.13, -0.1], haR = [0.22, 1.19, -0.33];
-  const shL = [-0.31, 1.36, 0.0], elL = [-0.3, 1.14, -0.17], haL = [-0.08, 1.24, -0.47];
-  const thigh = [plate(0.17, 0.4, 0.19, LOW ? paint : C.base, 0, -0.2, 0, 0, 0, 0, 0.7, 2), box(0.03, 0.24, 0.012, C.deep, 0, -0.2, -0.085), joint(0.07, 0.2, C.joint, 0, -0.01, 0),
+  const shR = [0.3, 1.36, 0.0], elR = [0.33, 1.13, -0.1], haR = [0.22, 1.19, -0.33];
+  const shL = [-0.3, 1.36, 0.0], elL = [-0.3, 1.14, -0.17], haL = [-0.08, 1.24, -0.47];
+  const thigh = [plate(0.17, 0.4, 0.19, C.base, 0, -0.2, 0, 0, 0, 0, 0.7, 2), box(0.03, 0.24, 0.012, C.deep, 0, -0.2, -0.085), joint(0.07, 0.2, C.joint, 0, -0.01, 0),
+    plate(0.1, 0.22, 0.04, acc, 0, -0.17, -0.098, 0.05, 0, 0, 0.8),                                        // grey front thigh panel
     ...(LOW ? [] : [
-      plate(0.14, 0.2, 0.045, paint, 0, -0.13, -0.1, 0.06, 0, 0, 0.85, 2),                                  // layered front thigh plate (team paint)
       plate(0.035, 0.26, 0.13, C.panel, 0.09, -0.22, 0.01, 0, 0, 0, 0.8), plate(0.035, 0.26, 0.13, C.panel, -0.09, -0.22, 0.01, 0, 0, 0, 0.8), // side armour
       cyl(0.011, 0.26, C.chrome, 0, -0.22, 0.105, 0, 0, 8), plate(0.045, 0.06, 0.045, C.joint, 0, -0.1, 0.1), // rear hydraulic ram
       box(0.1, 0.008, 0.012, C.deep, 0, -0.29, -0.094)])];
   const lower = [
     joint(0.06, 0.15, C.joint, 0, -0.41, 0.0),                          // knee drum
-    plate(0.12, 0.1, 0.07, paint, 0, -0.41, -0.07, -0.2),               // knee cap
+    plate(0.12, 0.1, 0.07, C.panel, 0, -0.41, -0.07, -0.2),             // knee cap
     plate(0.12, 0.36, 0.14, C.base, 0, -0.59, 0.02, 0, 0, 0, 0.7),       // shin
     plate(0.1, 0.16, 0.07, C.panel, 0, -0.52, 0.07, -0.1, 0, 0, 0.7),  // calf armour
-    plate(0.095, 0.26, 0.045, paint, 0, -0.57, -0.065, 0.06),           // shin guard
+    plate(0.085, 0.24, 0.04, acc, 0, -0.57, -0.063, 0.06),              // grey shin guard
     cyl(0.018, 0.22, C.chrome, 0, -0.56, 0.11, 0, 0, 8),               // calf piston (chrome rod)
     plate(0.05, 0.12, 0.05, C.joint, 0, -0.47, 0.11),                  // piston housing
     joint(0.04, 0.11, C.joint, 0, -0.75, 0.01),                         // ankle
@@ -92,64 +118,70 @@ function partLists(mate: number) {
     plate(0.12, 0.045, 0.1, C.base, 0, -0.78, -0.15, 0.12),             // toe
     plate(0.08, 0.05, 0.07, C.deep, 0, -0.775, 0.1),                    // heel spur
     ...(LOW ? [] : [
-      plate(0.04, 0.04, 0.09, C.panel, 0.04, -0.79, -0.2, 0.15), plate(0.04, 0.04, 0.09, C.panel, -0.04, -0.79, -0.2, 0.15), // split toe claws
       plate(0.15, 0.03, 0.12, C.base, 0, -0.725, -0.04, 0, 0, 0, 1, 2),                                                     // instep armour
       plate(0.03, 0.12, 0.08, C.panel, 0.065, -0.44, 0.01), plate(0.03, 0.12, 0.08, C.panel, -0.065, -0.44, 0.01),         // knee side guards
-      box(0.07, 0.008, 0.012, C.deep, 0, -0.62, -0.09, 0.06), box(0.07, 0.008, 0.012, C.deep, 0, -0.52, -0.093, 0.06)]),  // shin guard seams
+      box(0.07, 0.008, 0.012, C.deep, 0, -0.62, -0.086, 0.06), box(0.07, 0.008, 0.012, C.deep, 0, -0.52, -0.089, 0.06)]),  // shin guard seams
   ];
   return {
-    core: [plate(0.33, 0.13, 0.22, C.deep, 0, 0.86, 0, 0, 0, 0, 1, 2), cyl(0.075, 0.18, C.joint, 0, 0.99, 0.01, 0, 0, 12), // pelvis, slim waist
-      plate(0.24, 0.05, 0.17, C.base, 0, 1.02, 0), plate(0.28, 0.05, 0.2, C.base, 0, 1.08, -0.005), plate(0.12, 0.08, 0.04, paint, 0, 0.88, -0.11), // ribbed abdomen, codpiece plate
+    core: [plate(0.31, 0.13, 0.21, C.deep, 0, 0.86, 0, 0, 0, 0, 1, 2), cyl(0.075, 0.18, C.joint, 0, 0.99, 0.01, 0, 0, 12), // pelvis, slim waist
+      plate(0.22, 0.05, 0.16, C.base, 0, 1.02, -0.005), plate(0.26, 0.05, 0.19, C.base, 0, 1.08, -0.005), plate(0.1, 0.08, 0.04, C.panel, 0, 0.88, -0.105), // ribbed abdomen, codpiece plate
       joint(0.055, 0.3, C.joint, 0, 0.81, 0),
       ...(LOW ? [] : [
-        plate(0.09, 0.17, 0.19, paint, 0.205, 0.82, 0, 0, 0, 0.16, 0.85, 2), plate(0.09, 0.17, 0.19, paint, -0.205, 0.82, 0, 0, 0, -0.16, 0.85, 2), // hip skirt plates
+        plate(0.08, 0.16, 0.18, C.base, 0.195, 0.83, 0, 0, 0, 0.16, 0.85, 2), plate(0.08, 0.16, 0.18, C.base, -0.195, 0.83, 0, 0, 0, -0.16, 0.85, 2), // hip plates
+        plate(0.03, 0.1, 0.12, acc, 0.235, 0.83, 0, 0, 0, 0.16), plate(0.03, 0.1, 0.12, acc, -0.235, 0.83, 0, 0, 0, -0.16),                         // grey hip stripes
         cyl(0.012, 0.17, C.chrome, 0.095, 0.98, 0.07, 0, 0, 8), cyl(0.012, 0.17, C.chrome, -0.095, 0.98, 0.07, 0, 0, 8),                         // waist hydraulics
-        plate(0.11, 0.05, 0.06, C.panel, 0, 0.94, 0.095), plate(0.12, 0.05, 0.06, C.panel, 0, 1.0, 0.1),                                           // spine segments
-        cyl(0.03, 0.06, C.joint, 0.12, 0.93, -0.085, Math.PI / 2, 0, 10), cyl(0.03, 0.06, C.joint, -0.12, 0.93, -0.085, Math.PI / 2, 0, 10)])],  // hip actuators
-    chest: [plate(0.5, 0.3, 0.3, LOW ? paint : C.base, 0, 1.28, 0, 0, 0, 0, 0.6, 2), plate(0.38, 0.24, 0.08, C.base, 0, 1.29, 0.13),                     // wedge chest (team colour)
-      plate(0.18, 0.13, 0.05, paint, 0.1, 1.31, -0.145, -0.18, 0, 0, 1, 2), plate(0.18, 0.13, 0.05, paint, -0.1, 1.31, -0.145, -0.18, 0, 0, 1, 2), // pectoral plates (team paint)
-      plate(0.3, 0.05, 0.2, C.deep, 0, 1.42, 0.01), plate(0.16, 0.06, 0.05, paint, 0, 1.17, -0.12, 0.25), // collar, sternum plate
+        plate(0.11, 0.05, 0.06, C.panel, 0, 0.94, 0.095), plate(0.12, 0.05, 0.06, C.panel, 0, 1.0, 0.1)])],                                       // spine segments
+    chest: [plate(0.46, 0.3, 0.28, C.base, 0, 1.28, 0, 0, 0, 0, 0.62, 2), plate(0.36, 0.24, 0.08, C.base, 0, 1.29, 0.13),          // sculpted chest
+      plate(0.17, 0.13, 0.05, C.panel, 0.095, 1.31, -0.14, -0.18, 0, 0, 1, 2), plate(0.17, 0.13, 0.05, C.panel, -0.095, 1.31, -0.14, -0.18, 0, 0, 1, 2), // pectoral plates
+      plate(0.28, 0.05, 0.19, C.deep, 0, 1.42, 0.01), plate(0.14, 0.06, 0.05, C.panel, 0, 1.17, -0.115, 0.25), // collar, sternum plate
+      plate(0.06, 0.2, 0.18, C.panel, 0.225, 1.24, 0.02, 0, 0, 0.12, 0.8), plate(0.06, 0.2, 0.18, C.panel, -0.225, 1.24, 0.02, 0, 0, -0.12, 0.8), box(0.012, 0.16, 0.03, acc, 0.24, 1.25, -0.07, 0, 0, 0.12), box(0.012, 0.16, 0.03, acc, -0.24, 1.25, -0.07, 0, 0, -0.12), // flank panels + grey trim
       cyl(0.045, 0.12, C.joint, 0, 1.47, 0, 0, 0, 10), cyl(0.012, 0.1, C.chrome, 0.04, 1.47, -0.02, 0, 0, 6), cyl(0.012, 0.1, C.chrome, -0.04, 1.47, -0.02, 0, 0, 6), // neck + cables
       ...(LOW ? [] : [
-        ...[0, 1, 2].map(i => box(0.11, 0.011, 0.02, C.deep, 0, 1.2 + i * 0.026, -0.138 + i * 0.004, -0.25)),          // sternum vents
-        plate(0.2, 0.05, 0.05, C.base, 0.12, 1.4, -0.11, 0.1, 0, -0.12), plate(0.2, 0.05, 0.05, C.base, -0.12, 1.4, -0.11, 0.1, 0, 0.12), // collar armour
-        plate(0.07, 0.22, 0.2, C.panel, 0.235, 1.24, 0.02, 0, 0, 0.12, 0.8), plate(0.07, 0.22, 0.2, C.panel, -0.235, 1.24, 0.02, 0, 0, -0.12, 0.8), // flank plates
-        box(0.006, 0.16, 0.012, C.deep, 0.06, 1.3, -0.163, -0.18), box(0.006, 0.16, 0.012, C.deep, -0.06, 1.3, -0.163, -0.18)])], // panel seams
-    shoulderR: [plate(0.22, 0.15, 0.29, paint, 0.33, 1.4, 0, 0, 0, -0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, 0.3, 1.32, 0), joint(0.06, 0.08, C.joint, 0.27, 1.36, 0),
-      ...(LOW ? [] : [plate(0.17, 0.05, 0.24, C.base, 0.35, 1.49, 0.01, 0, 0, -0.28, 1, 2), plate(0.05, 0.12, 0.26, C.panel, 0.44, 1.35, 0, 0, 0, -0.1), box(0.006, 0.1, 0.012, C.deep, 0.33, 1.4, -0.148, 0, 0, -0.28)])],
-    shoulderL: [plate(0.22, 0.15, 0.29, paint, -0.33, 1.4, 0, 0, 0, 0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, -0.3, 1.32, 0), joint(0.06, 0.08, C.joint, -0.27, 1.36, 0),
-      ...(LOW ? [] : [plate(0.17, 0.05, 0.24, C.base, -0.35, 1.49, 0.01, 0, 0, 0.28, 1, 2), plate(0.05, 0.12, 0.26, C.panel, -0.44, 1.35, 0, 0, 0, 0.1), box(0.006, 0.1, 0.012, C.deep, -0.33, 1.4, -0.148, 0, 0, 0.28)])],
-    head: [plate(0.19, 0.22, 0.29, C.base, 0, 1.64, 0.015, 0, 0, 0, 0.8, 2),                    // long helmet (team colour)
-      plate(0.16, 0.14, 0.06, C.deep, 0, 1.62, -0.135, 0.22),                                 // sloped face plate
-      plate(0.1, 0.05, 0.12, C.deep, 0, 1.53, -0.06),                                        // jaw
-      plate(0.035, 0.06, 0.26, paint, 0, 1.75, 0.02),                                       // crest fin
-      plate(0.03, 0.1, 0.13, C.deep, 0.103, 1.63, 0.04), plate(0.03, 0.1, 0.13, C.deep, -0.103, 1.63, 0.04), // side vents
-      cyl(0.007, 0.2, C.chrome, 0.06, 1.8, 0.11, -0.2, 0, 6), cyl(0.007, 0.14, C.chrome, -0.06, 1.77, 0.12, -0.2, 0, 6), // antennae
+        ...[0, 1, 2].map(i => box(0.1, 0.011, 0.02, C.deep, 0, 1.2 + i * 0.026, -0.132 + i * 0.004, -0.25)),          // sternum vents
+        box(0.045, 0.035, 0.01, acc, -0.1, 1.335, -0.167, -0.18, 0, 0.785),                                               // chest emblem
+        plate(0.19, 0.05, 0.05, C.base, 0.12, 1.4, -0.11, 0.1, 0, -0.12), plate(0.19, 0.05, 0.05, C.base, -0.12, 1.4, -0.11, 0.1, 0, 0.12), // collar armour
+        box(0.006, 0.16, 0.012, C.deep, 0.055, 1.3, -0.16, -0.18), box(0.006, 0.16, 0.012, C.deep, -0.055, 1.3, -0.16, -0.18)])], // panel seams
+    shoulderR: [plate(0.16, 0.13, 0.2, C.base, 0.31, 1.41, 0, 0, 0, -0.3, 1, 3), plate(0.13, 0.07, 0.18, C.deep, 0.3, 1.32, 0), joint(0.06, 0.08, C.joint, 0.27, 1.36, 0),
+      ...(LOW ? [] : [plate(0.035, 0.1, 0.17, C.panel, 0.385, 1.37, 0, 0, 0, -0.12), box(0.008, 0.08, 0.02, acc, 0.402, 1.37, -0.06, 0, 0, -0.12), box(0.006, 0.1, 0.012, C.deep, 0.31, 1.41, -0.113, 0, 0, -0.3)])],
+    shoulderL: [plate(0.16, 0.13, 0.2, C.base, -0.31, 1.41, 0, 0, 0, 0.3, 1, 3), plate(0.13, 0.07, 0.18, C.deep, -0.3, 1.32, 0), joint(0.06, 0.08, C.joint, -0.27, 1.36, 0),
+      ...(LOW ? [] : [plate(0.035, 0.1, 0.17, C.panel, -0.385, 1.37, 0, 0, 0, 0.12), box(0.008, 0.08, 0.02, acc, -0.402, 1.37, -0.06, 0, 0, 0.12), box(0.006, 0.1, 0.012, C.deep, -0.31, 1.41, -0.113, 0, 0, 0.3)])],
+    // tall, smooth head (narrows to the chin) with a centre ridge; the three stacked sensor lights are in glowHead
+    head: [plate(0.17, 0.25, 0.22, C.base, 0, 1.645, 0.01, 0, 0, 0, 0.74, 2),
+      plate(0.12, 0.15, 0.05, C.deep, 0, 1.6, -0.085, 0.1, 0, 0, 0.8),                        // face plate
+      plate(0.03, 0.15, 0.03, C.panel, 0, 1.7, -0.1),                                         // forehead ridge
+      plate(0.034, 0.04, 0.2, C.panel, 0, 1.765, 0.01),                                        // crown ridge
+      plate(0.09, 0.05, 0.1, C.deep, 0, 1.515, -0.02),                                        // jaw / neck collar
       ...(LOW ? [] : [
-        plate(0.035, 0.09, 0.11, C.panel, 0.085, 1.565, -0.09, 0.1, 0, -0.2), plate(0.035, 0.09, 0.11, C.panel, -0.085, 1.565, -0.09, 0.1, 0, 0.2), // cheek guards
-        cyl(0.038, 0.05, C.joint, 0.115, 1.65, 0.03, 0, Math.PI / 2, 12), cyl(0.038, 0.05, C.joint, -0.115, 1.65, 0.03, 0, Math.PI / 2, 12),          // sensor pods
-        plate(0.12, 0.05, 0.14, C.panel, 0, 1.74, 0.07, -0.15), plate(0.15, 0.12, 0.05, C.deep, 0, 1.62, 0.15, -0.1),                                // skull ridge, rear plate
-        plate(0.17, 0.025, 0.04, C.chrome, 0, 1.688, -0.152, 0.22)])],                                                                                 // visor brow
-    armR: [seg(shR, elR, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elR[0], elR[1], elR[2]), seg(elR, haR, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haR[0], haR[1], haR[2]),
-      ...(LOW ? [] : [seg([elR[0] + 0.06, elR[1] + 0.01, elR[2] - 0.02], [haR[0] + 0.055, haR[1] + 0.02, haR[2] + 0.06], 0.03, 0.1, paint, 0.8), seg([shR[0] + 0.065, shR[1] - 0.04, shR[2]], [elR[0] + 0.065, elR[1] + 0.03, elR[2]], 0.03, 0.1, C.panel, 0.85), plate(0.07, 0.07, 0.05, paint, elR[0], elR[1], elR[2] + 0.06)])],
-    armL: [seg(shL, elL, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elL[0], elL[1], elL[2]), seg(elL, haL, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haL[0], haL[1], haL[2]),
-      ...(LOW ? [] : [seg([elL[0] - 0.06, elL[1] + 0.01, elL[2] - 0.02], [haL[0] - 0.05, haL[1] + 0.02, haL[2] + 0.06], 0.03, 0.1, paint, 0.8), seg([shL[0] - 0.065, shL[1] - 0.04, shL[2]], [elL[0] - 0.065, elL[1] + 0.03, elL[2]], 0.03, 0.1, C.panel, 0.85), plate(0.07, 0.07, 0.05, paint, elL[0], elL[1], elL[2] + 0.06)])],
-    tank: [cyl(0.13, 0.34, C.metal, 0, 1.22, 0.25, 0, 0, 16), cyl(0.137, 0.03, C.deep, 0, 1.4, 0.25, 0, 0, 16), cyl(0.137, 0.03, C.deep, 0, 1.04, 0.25, 0, 0, 16),
-      cyl(0.135, 0.02, C.deep, 0, 1.31, 0.25, 0, 0, 16), cyl(0.135, 0.02, C.deep, 0, 1.13, 0.25, 0, 0, 16), plate(0.12, 0.22, 0.08, C.joint, 0, 1.22, 0.12)], // foam-agent tank on the back
+        plate(0.03, 0.13, 0.15, C.panel, 0.08, 1.63, 0.02, 0, 0, -0.06), plate(0.03, 0.13, 0.15, C.panel, -0.08, 1.63, 0.02, 0, 0, 0.06), // side plates
+        cyl(0.03, 0.03, C.joint, 0.09, 1.63, 0.03, 0, Math.PI / 2, 12), cyl(0.03, 0.03, C.joint, -0.09, 1.63, 0.03, 0, Math.PI / 2, 12),   // ear sensors
+        plate(0.13, 0.12, 0.05, C.deep, 0, 1.62, 0.115, -0.1),                                                                            // rear plate
+        box(0.006, 0.12, 0.01, C.deep, 0.03, 1.6, -0.112, 0.1), box(0.006, 0.12, 0.01, C.deep, -0.03, 1.6, -0.112, 0.1)])],              // face seams
+    armR: [seg(shR, elR, 0.11, 0.12, C.base, 0.8), joint(0.05, 0.11, C.joint, elR[0], elR[1], elR[2]), seg(elR, haR, 0.105, 0.105, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haR[0], haR[1], haR[2]),
+      ...(LOW ? [] : [seg([elR[0] + 0.05, elR[1] + 0.01, elR[2] - 0.02], [haR[0] + 0.05, haR[1] + 0.02, haR[2] + 0.06], 0.025, 0.08, acc, 0.8), seg([shR[0] + 0.058, shR[1] - 0.04, shR[2]], [elR[0] + 0.058, elR[1] + 0.03, elR[2]], 0.025, 0.09, C.panel, 0.85)])],
+    armL: [seg(shL, elL, 0.11, 0.12, C.base, 0.8), joint(0.05, 0.11, C.joint, elL[0], elL[1], elL[2]), seg(elL, haL, 0.105, 0.105, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haL[0], haL[1], haL[2]),
+      ...(LOW ? [] : [seg([elL[0] - 0.05, elL[1] + 0.01, elL[2] - 0.02], [haL[0] - 0.045, haL[1] + 0.02, haL[2] + 0.06], 0.025, 0.08, acc, 0.8), seg([shL[0] - 0.058, shL[1] - 0.04, shL[2]], [elL[0] - 0.058, elL[1] + 0.03, elL[2]], 0.025, 0.09, C.panel, 0.85)])],
+    // big foam-agent canister riding high on the back (top near head height), ribbed hose down to the right hip
+    tank: [cyl(0.15, 0.46, C.metal, 0, 1.36, 0.27, 0, 0, 18), cyl(0.157, 0.035, C.deep, 0, 1.58, 0.27, 0, 0, 18), cyl(0.157, 0.035, C.deep, 0, 1.14, 0.27, 0, 0, 18),
+      cyl(0.12, 0.04, C.deep, 0, 1.61, 0.27, 0, 0, 16), cyl(0.06, 0.035, C.chrome, 0, 1.645, 0.27, 0, 0, 12), cyl(0.11, 0.03, C.deep, 0, 1.115, 0.27, 0, 0, 14),
+      plate(0.14, 0.3, 0.08, C.joint, 0, 1.3, 0.12),
+      ...(LOW ? [] : [cyl(0.154, 0.018, C.deep, 0, 1.47, 0.27, 0, 0, 18), cyl(0.154, 0.018, C.deep, 0, 1.25, 0.27, 0, 0, 18),
+        ...hose([[0.09, 1.11, 0.3], [0.17, 1.02, 0.25], [0.21, 0.97, 0.12], [0.2, 0.95, 0.02]], 0.022, C.joint, C.panel)])],
     launcher: [cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), plate(0.075, 0.12, 0.5, C.deep, 0.12, 1.25, -0.42), plate(0.085, 0.085, 0.24, C.panel, 0.12, 1.26, -0.66),
       plate(0.05, 0.05, 0.2, C.base, 0.12, 1.33, -0.48), cyl(0.026, 0.12, C.metal, 0.12, 1.26, -0.82, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12),
       plate(0.04, 0.12, 0.06, C.deep, 0.12, 1.15, -0.22, 0.3)], // hose, body, shroud, top optic, muzzle, canister, grip
     leg: [...thigh, ...lower],
     legUpper: thigh,
     legLower: lower,
-    poseArm: [joint(0.06, 0.12, C.joint, 0, -0.02, 0), plate(0.1, 0.36, 0.11, C.base, 0, -0.22, 0, 0, 0, 0, 0.8), joint(0.05, 0.1, C.joint, 0, -0.43, 0), plate(0.1, 0.32, 0.1, paint, 0, -0.62, 0, 0, 0, 0, 0.8)], // straight arm from the shoulder joint
+    poseArm: [joint(0.06, 0.12, C.joint, 0, -0.02, 0), plate(0.1, 0.36, 0.11, C.base, 0, -0.22, 0, 0, 0, 0, 0.8), joint(0.05, 0.1, C.joint, 0, -0.43, 0), plate(0.1, 0.32, 0.1, C.panel, 0, -0.62, 0, 0, 0, 0, 0.8)], // straight arm from the shoulder joint
     poseFist: [plate(0.12, 0.12, 0.12, C.deep, 0, -0.84, 0)],
-    glowHead: [box(0.14, 0.024, 0.02, glowC, 0, 1.645, -0.167, 0.22), box(0.01, 0.022, 0.2, glowC, 0.097, 1.69, 0.02), box(0.01, 0.022, 0.2, glowC, -0.097, 1.69, 0.02), // eye slit + head side lines
-      ...(LOW ? [] : [cyl(0.022, 0.054, glowC, 0.116, 1.65, 0.03, 0, Math.PI / 2, 10), cyl(0.022, 0.054, glowC, -0.116, 1.65, 0.03, 0, Math.PI / 2, 10)])], // sensor pod lenses
-    glowChest: [box(0.025, 0.17, 0.012, glowC, 0.15, 1.28, -0.18, -0.12), box(0.025, 0.17, 0.012, glowC, -0.15, 1.28, -0.18, -0.12), box(0.05, 0.05, 0.012, glowC, 0, 1.31, -0.175)], // chest lines + core light
-    glowShoulders: [box(0.17, 0.02, 0.012, glowC, 0.33, 1.39, -0.15), box(0.17, 0.02, 0.012, glowC, -0.33, 1.39, -0.15),
-      ...(LOW ? [] : [box(0.012, 0.012, 0.012, glowC, 0.44, 1.38, -0.135), box(0.012, 0.012, 0.012, glowC, -0.44, 1.38, -0.135), box(0.04, 0.012, 0.012, glowC, 0.205, 0.86, -0.098), box(0.04, 0.012, 0.012, glowC, -0.205, 0.86, -0.098), box(0.012, 0.14, 0.012, glowC, 0, 0.97, 0.13)])], // shoulder lamps, hip lights, spine line
-    glowTank: [box(0.3, 0.04, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.04, 0.012, glowC, 0, 1.1, 0.385), cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 16)], // back of the tank + yellow foam window
+    glowHead: [box(0.026, 0.024, 0.012, glowC, 0, 1.672, -0.118), box(0.026, 0.024, 0.012, glowC, 0, 1.71, -0.118), box(0.026, 0.024, 0.012, glowC, 0, 1.748, -0.118), // three stacked sensor lights
+      box(0.008, 0.018, 0.13, glowC, 0.088, 1.69, 0.02), box(0.008, 0.018, 0.13, glowC, -0.088, 1.69, 0.02)],                                                          // head side lines
+    glowChest: [box(0.04, 0.04, 0.012, glowC, 0, 1.31, -0.168)],                                                                   // chest core light
+    // glowing team arm bands (concept art), shoulder lamps
+    glowShoulders: [band(shR, elR, 0.42, 0.068, 0.065, glowC), band(shL, elL, 0.42, 0.068, 0.065, glowC),
+      ...(LOW ? [] : [box(0.1, 0.014, 0.012, glowC, 0.31, 1.39, -0.115), box(0.1, 0.014, 0.012, glowC, -0.31, 1.39, -0.115), box(0.012, 0.14, 0.012, glowC, 0, 0.97, 0.13)])], // shoulder lamps, spine line
+    glowTank: [box(0.22, 0.03, 0.012, glowC, 0, 1.52, 0.42), box(0.22, 0.03, 0.012, glowC, 0, 1.2, 0.42),                                                  // back strips (team, seen from behind)
+      box(0.012, 0.26, 0.08, 0xffd21f, 0.152, 1.36, 0.27), box(0.012, 0.26, 0.08, 0xffd21f, -0.152, 1.36, 0.27)],                                           // yellow foam sight windows
     glowLauncher: [cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12), box(0.01, 0.015, 0.3, glowC, 0.162, 1.27, -0.45)], // canister window + side strip
   };
 }
@@ -201,7 +233,7 @@ const HEAD_BLOB: Blob = [0, 1.64, -0.04, 0.2, 0.19, 0.21];
 const SHELL: Blob[] = [
   [0, 1.2, 0, 0.36, 0.36, 0.3], [0, 0.9, 0, 0.27, 0.22, 0.24], [-0.12, 0.5, -0.01, 0.15, 0.4, 0.16], [0.12, 0.5, -0.01, 0.15, 0.4, 0.16],
   [0, 0.13, -0.03, 0.3, 0.16, 0.26], [0.3, 1.2, -0.14, 0.15, 0.27, 0.17], [-0.28, 1.27, -0.16, 0.15, 0.27, 0.18],
-  [0, 1.63, 0, 0.18, 0.21, 0.2], [0, 1.22, 0.27, 0.2, 0.26, 0.18], [0.12, 1.24, -0.5, 0.1, 0.1, 0.3], [0, 1.45, -0.05, 0.3, 0.14, 0.22],
+  [0, 1.63, 0, 0.18, 0.21, 0.2], [0, 1.36, 0.27, 0.21, 0.32, 0.2], [0.12, 1.24, -0.5, 0.1, 0.1, 0.3], [0, 1.45, -0.05, 0.3, 0.14, 0.22],
 ];
 const PER = STACKS.length * 3 + 1 + SHELL.length;
 /** how far foam swells beyond its base blob size (user: bigger, more visible expansion) */
@@ -405,8 +437,8 @@ export function scrapGeo() {
     const a = rnd() * 6.28, d = rnd() * 0.45, w = 0.08 + rnd() * 0.22;
     parts.push(box(w, 0.05 + rnd() * 0.16, 0.08 + rnd() * 0.2, cols[i % cols.length], Math.cos(a) * d, 0.06 + rnd() * 0.12, Math.sin(a) * d, rnd() * 2, rnd() * 3, rnd() * 2));
   }
-  parts.push(box(0.19, 0.2, 0.24, C.base, 0.1, 0.12, -0.05, 0.4, 0.6, 1.2)); // a head lying on its side
-  parts.push(box(0.13, 0.028, 0.02, 0xffffff, 0.1, 0.16, -0.18, 0.4, 0.6, 1.2));
+  parts.push(box(0.17, 0.25, 0.22, C.base, 0.1, 0.12, -0.05, 0.4, 0.6, 1.2)); // a head lying on its side
+  parts.push(box(0.03, 0.1, 0.02, 0xffffff, 0.1, 0.16, -0.17, 0.4, 0.6, 1.2));
   parts.push(cyl(0.12, 0.3, C.metal, -0.2, 0.12, 0.12, 1.4, 0.3, 10)); // dented foam tank
   return (scrapCache = mergeGeometries(parts));
 }

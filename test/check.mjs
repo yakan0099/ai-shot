@@ -21,6 +21,6 @@ if (step('frame-rate cap (fpscap)', 'node', ['test/fpscap.mjs'], [0, 2]) === 2) 
 let server = null;
 const up = await fetch('http://localhost:8080/').then(() => true, () => false);
 if (!up) { server = spawn('node', ['dist/server.mjs'], { cwd: root, stdio: 'ignore' }); await new Promise(r => setTimeout(r, 1500)); }
-try { step('browser smoke (PC + mobile)', 'node', ['test/browser.mjs', '/tmp']); } finally { server?.kill(); }
+try { step('browser smoke (PC + mobile)', 'node', ['test/browser.mjs', '/tmp']); step('story intro (PC + mobile)', 'node', ['test/intro.mjs', '/tmp']); } finally { server?.kill(); }
 if (readFileSync(`${root}/docs/index.html`, 'utf8') !== readFileSync(`${root}/dist/standalone.html`, 'utf8')) { console.log('✗ docs/index.html is not the fresh build: cp dist/standalone.html docs/index.html'); process.exit(1); }
 console.log('\n✓ all pre-push checks passed');

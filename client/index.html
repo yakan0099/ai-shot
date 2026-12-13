@@ -400,6 +400,43 @@ body:not(.touch) #orienth,body.killcam #orienth{display:none!important}
 #rotatehint.toland .phone{animation-name:rphl}
 @keyframes rphl{0%,15%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
 @keyframes rph{0%,15%{transform:rotate(-90deg)}55%,100%{transform:rotate(0)}}
+/* ================= story intro (v2.0) ================= */
+#intro{position:fixed;inset:0;z-index:65;background:#05070a;display:none;overflow:hidden;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;transition:opacity .3s}
+#intro.out{opacity:0;pointer-events:none}
+#intro .ihead{position:absolute;left:0;right:0;top:0;z-index:3;display:flex;align-items:center;gap:14px;padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 18px max(16px,env(safe-area-inset-left));background:linear-gradient(rgba(5,7,10,.75),transparent);pointer-events:none}
+#intro .ititle{color:#5fe3d0;font-size:13px;font-weight:800;letter-spacing:1px}
+#intro .inum{margin-left:auto;font-size:12px;opacity:.7}
+#intro .iskip{pointer-events:auto;width:auto;margin:0;min-height:0;padding:8px 16px;border-radius:20px;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.4);color:#fff;font-size:14px;font-weight:800}
+#intro.last .iskip{visibility:hidden}
+#intro .istage{position:absolute;inset:0;cursor:pointer}
+#intro .ipg{position:absolute;inset:0;margin:0;opacity:0;visibility:hidden;transform:translateX(4%);transition:opacity .45s ease,transform .45s ease,visibility 0s .45s}
+#intro .ipg.past{transform:translateX(-4%)}
+#intro .ipg.on{opacity:1;visibility:visible;transform:none;transition:opacity .45s ease,transform .45s ease}
+#intro .iimg{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#1b2430,#05070a)}
+#intro .iimg img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.07);transition:transform 7s ease-out}
+#intro .ipg.on img{transform:scale(1)}
+#intro .noimg img{visibility:hidden}
+#intro figcaption{position:absolute;left:0;right:0;bottom:0;padding:70px max(6vw,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom));text-align:center;background:linear-gradient(transparent,rgba(5,7,10,.86) 42%,#05070a)}
+#intro figcaption>*{opacity:0;transform:translateY(10px);transition:opacity .5s ease .2s,transform .5s ease .2s}
+#intro .ipg.on figcaption>*{opacity:1;transform:none}
+#intro .itag{font-size:13px;font-weight:800;letter-spacing:2px;margin-bottom:10px}
+#intro .itag i{font-style:normal;opacity:.5;margin:0 10px}
+#intro figcaption p{margin:3px 0;font-size:clamp(15px,1.25vw + 8px,23px);font-weight:700;line-height:1.5;text-shadow:0 2px 8px #000;word-break:keep-all}
+#intro .iend{display:flex;gap:12px;justify-content:center;align-items:stretch;margin-top:18px;transition-delay:.5s}
+#intro .igo{width:auto;margin:0;padding:14px 48px;font:400 30px/1 "Black Han Sans",sans-serif;letter-spacing:5px;box-shadow:0 8px 26px rgba(255,210,63,.35);animation:igo 1.6s ease-in-out 1s infinite}
+#intro .imenu{width:auto;margin:0;padding:12px 20px;font-size:15px}
+@keyframes igo{50%{box-shadow:0 0 0 7px rgba(255,210,63,.28),0 8px 26px rgba(255,210,63,.35)}}
+#intro .ibar{position:absolute;z-index:3;left:max(6vw,env(safe-area-inset-left));right:max(6vw,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));display:flex;gap:6px;pointer-events:none}
+#intro .ibar i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.18);transition:background .3s}
+#intro .ihint{position:absolute;z-index:3;left:0;right:0;bottom:calc(28px + env(safe-area-inset-bottom));text-align:center;font-size:11px;opacity:.5;pointer-events:none;transition:opacity .4s}
+#intro.moved .ihint,#intro.last .ihint{opacity:0}
+@media(orientation:portrait){#intro .iimg{top:calc(48px + env(safe-area-inset-top));bottom:auto;height:auto;aspect-ratio:4/3}
+  #intro figcaption{top:calc(48px + env(safe-area-inset-top) + 75vw);bottom:auto;background:none;padding:26px 6vw 0}
+  #intro figcaption p{font-size:clamp(16px,4.4vw,21px)}
+  #intro .igo{padding:14px 30px;font-size:26px}}
+@media(max-height:460px) and (orientation:landscape){#intro figcaption{padding-bottom:calc(40px + env(safe-area-inset-bottom));padding-top:50px}#intro figcaption p{font-size:14px;margin:1px 0}#intro .itag{margin-bottom:5px}#intro .iend{margin-top:10px}#intro .igo{padding:10px 36px;font-size:24px}#intro .ihint{bottom:calc(24px + env(safe-area-inset-bottom))}}
+@media(prefers-reduced-motion:reduce){#intro .iimg img,#intro .ipg.on img{transform:none;transition:none}#intro .igo{animation:none}}
+#storybtn{margin-top:10px;padding:10px;min-height:40px;font-size:14px;font-weight:700;opacity:.85}
 </style>
 </head>
 <body>
@@ -409,10 +446,11 @@ body:not(.touch) #orienth,body.killcam #orienth{display:none!important}
     <svg viewBox="0 0 300 260" aria-hidden="true"><g fill="#0b0e13" opacity=".85"><rect x="95" y="40" width="60" height="58" rx="6"/><rect x="88" y="22" width="74" height="30" rx="10" fill="#ffd23f"/><rect x="100" y="54" width="52" height="12" fill="#26323f"/><rect x="80" y="100" width="92" height="96" rx="8"/><rect x="95" y="196" width="28" height="64"/><rect x="130" y="196" width="28" height="64"/><rect x="40" y="118" width="230" height="22" rx="4"/><rect x="250" y="112" width="50" height="10"/><rect x="120" y="140" width="22" height="34"/></g></svg>
     <div class="logo">AI<span>SHOT</span></div></div>
   <div class="panel" id="home">
-    <div class="sub"><b id="ver">v1.9.6 장갑 철컥음</b><span class="dot">·</span><span>5대5 로봇 폼탄전</span></div>
+    <div class="sub"><b id="ver">v2.0.0 다시, 전선으로</b><span class="dot">·</span><span>5대5 로봇 폼탄전</span></div>
     <div id="hzwarn" style="display:none"><div class="h">화면이 <b>60Hz</b>로만 표시되고 있어요 · 이 상태에선 120fps가 나올 수 없어요</div><div class="s">게임은 제한 없이 그리지만 브라우저가 모니터 주사율만큼만 화면에 내보냅니다. 확인: ① Windows 설정 › 디스플레이 › 고급 디스플레이 › 새로 고침 빈도(120Hz 이상) ② 모니터가 여러 대면 브라우저 창을 고주사율 모니터로 옮기거나 그 모니터를 주 모니터로 ③ 브라우저 설정의 하드웨어 가속 켜기 ④ 절전·효율 모드, Opera GX 등의 프레임 제한 끄기 ⑤ 모니터 케이블(DisplayPort 권장). 바꾼 뒤 페이지를 새로고침하세요.</div></div>
     <button id="play" class="big"><span class="bt">전쟁 시작</span><span class="bs">서버가 있으면 1대1 매칭 · 없으면 바로 봇전</span></button>
     <button id="setbtn" class="ghost big2">설정</button>
+    <button id="storybtn" class="ghost">📖 스토리 다시 보기</button>
     <div id="status"></div>
   </div>
   <button id="orientm" class="orbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9a8 8 0 0 1 4-5M21 15a8 8 0 0 1-4 5" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round"/><path d="M2 5l1 4 4-1M22 19l-1-4-4 1" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ol">가로 화면</span></button>
@@ -444,6 +482,7 @@ body:not(.touch) #orienth,body.killcam #orienth{display:none!important}
     </div>
   </div></div>
 </div>
+<div id="intro" aria-label="스토리"></div>
 <div id="pause"><div class="box"><h2>일시 정지 · 설정</h2><div class="note" id="pnote"></div><div id="pset"></div>
   <div class="btns"><button id="presume">계속하기 (ESC)</button><button id="orientp" class="ghost orbtn wide"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9a8 8 0 0 1 4-5M21 15a8 8 0 0 1-4 5" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round"/><path d="M2 5l1 4 4-1M22 19l-1-4-4 1" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ol">가로 화면</span></button><button id="prange" class="ghost">사격장에서 감도 맞추기</button><button id="pquit">게임 나가기</button></div>
   <div class="keys">WASD 이동 · 스페이스 점프 · 좌클릭 사격 · 우클릭 스코프 · R 재장전 · Tab 점수판 · ESC 메뉴</div></div></div>
