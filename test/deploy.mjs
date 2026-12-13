@@ -22,7 +22,7 @@ await p.evaluate(() => {
   requestAnimationFrame(tick);
 });
 const t0 = Date.now();
-await p.click('#online');
+await p.click('#setbtn'); await p.click('#online');
 // match start: drop-in (no choice)
 await p.waitForFunction(() => document.body.classList.contains('deploying'), null, { timeout: 5000 });
 await p.waitForTimeout(4000); await p.screenshot({ path: `${out}/deploy${tag}-assembly.png` });

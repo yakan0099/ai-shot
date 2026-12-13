@@ -4,7 +4,7 @@ const out = process.argv[2] || '/tmp';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow&gfx=low'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 }); await p.click('#online');
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow&gfx=low'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 }); await p.click('#setbtn'); await p.click('#online');
 await p.waitForFunction(() => window.__aishot && window.__aishot.net.self?.alive && !document.body.classList.contains('deploying'), null, { timeout: 30000 });
 await p.waitForTimeout(600);
 await p.evaluate(() => { window.__ev = []; const a = window.__aishot, o = a.net.onEvent; a.net.onEvent = (e) => { if (e.a === a.net.id && (e.type === 4 || e.type === 7)) window.__ev.push([e.type, e.c, Math.round(performance.now())]); o(e); }; a.local.hook({ t: 'buildme' }); });

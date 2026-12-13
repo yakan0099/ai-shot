@@ -23,17 +23,37 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b0e13;font-family:"N
 #art .vs{position:absolute;right:8%;top:12%;font-family:Rajdhani,sans-serif;font-weight:700;font-size:clamp(28px,4vw,48px);opacity:.9;text-align:right;line-height:1.1}
 #art .vs b{color:#ffd23f}
 #art svg{position:absolute;right:-4%;bottom:-6%;width:62%;opacity:.9}
-.panel{padding:clamp(20px,4vw,48px);display:flex;flex-direction:column;justify-content:center;gap:4px;max-width:520px;width:100%}
-.panel h2{margin:0 0 6px;font-size:22px}
-.sub{opacity:.65;font-size:14px;margin-bottom:10px}
+.panel{padding:clamp(20px,4vw,48px);padding-right:max(clamp(20px,4vw,48px),env(safe-area-inset-right));display:flex;flex-direction:column;justify-content:center;gap:4px;max-width:520px;width:100%}
+.sub{opacity:.75;font-size:14px;margin-bottom:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sub b{color:#ffd23f}.sub .dot{margin:0 6px;opacity:.6}
 label{display:block;font-size:13px;opacity:.75;margin:12px 0 5px}
 input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #2c3442;background:#151b25;color:#fff;font-size:16px;user-select:text;-webkit-user-select:text}
 input[type=range]{padding:0;accent-color:#ffd23f}
-button{width:100%;margin-top:12px;padding:15px;border:0;border-radius:12px;font-size:18px;font-weight:800;background:#ffd23f;color:#1a1300;cursor:pointer;font-family:inherit;min-height:48px}
+button{width:100%;margin-top:12px;padding:15px;border:0;border-radius:12px;font-size:18px;font-weight:800;background:#ffd23f;color:#1a1300;cursor:pointer;font-family:inherit;min-height:48px;word-break:keep-all}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
-#online{display:none;background:#2f6fd0;color:#fff}
-.help{font-size:12.5px;opacity:.6;margin-top:16px;line-height:1.7}
-@media(max-width:760px),(max-height:500px){#menu{grid-template-columns:1fr}#art{min-height:170px}#art svg{display:none}#art .logo{font-size:54px;bottom:16px}#art .vs{top:16px;font-size:24px}}
+body{word-break:keep-all}
+#play.big{display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 16px;margin-top:6px;box-shadow:0 8px 24px rgba(255,210,63,.25)}
+#play .bt{font:400 34px/1 "Black Han Sans",sans-serif;letter-spacing:4px}
+#play .bs{font-size:12px;font-weight:700;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#setbtn.big2{font:400 22px/1 "Black Han Sans",sans-serif;letter-spacing:4px;padding:16px}
+#status{color:#ffb4ac;font-size:13px;margin-top:10px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* settings view inside the menu */
+#setview{position:absolute;inset:0;display:none;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#0b0e13;z-index:2;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#menu.settings #setview{display:block}
+#setview .sv{max-width:1080px;margin:0 auto}
+#setview .svhead{display:flex;align-items:center;gap:12px;position:sticky;top:-14px;background:#0b0e13;padding:6px 0 10px;z-index:1}
+#setview .svhead h2{margin:0;font:400 30px "Black Han Sans",sans-serif;letter-spacing:2px}
+#setback{width:48px;height:48px;min-height:0;padding:0;margin:0;font-size:22px;flex:none}
+#setview .svgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;align-items:start}
+#setview section{background:#10151d;border:1px solid #222b3a;border-radius:14px;padding:12px 16px 16px;min-width:0}
+#setview h3{margin:0 0 4px;font-size:15px;color:#ffd23f}#setview h3.mt{margin-top:16px}
+#setview .hint{font-size:12px;opacity:.6;margin-top:6px;line-height:1.5}
+#online small{display:block;font-size:12px;font-weight:600;opacity:.7;margin-top:2px}
+#online,#rangebtn{padding:12px}
+.help{font-size:13px;opacity:.7;line-height:1.8}
+/* portrait phones: logo art on top, the two choices at the bottom (thumb reach) */
+@media(max-width:760px) and (orientation:portrait){#menu{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}#art svg{width:80%;right:-10%;bottom:-4%}#art .logo{font-size:clamp(56px,18vw,84px);bottom:auto;top:max(18%,env(safe-area-inset-top))}#art .vs{top:max(16px,env(safe-area-inset-top));font-size:24px}.panel{max-width:none;padding:18px 18px max(18px,env(safe-area-inset-bottom))}}
+/* landscape phones: keep art left and the choices right, everything on one screen without scrolling */
+@media(max-height:500px) and (orientation:landscape){#menu{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#art svg{width:56%}#art .logo{font-size:clamp(44px,9vh + 4vw,84px);left:max(8%,env(safe-area-inset-left));bottom:10%}#art .vs{top:12px;font-size:22px}.panel{padding:12px max(20px,env(safe-area-inset-right)) 12px 24px;margin:auto 0}#play.big{padding:12px}#play .bt{font-size:28px}#setbtn.big2{padding:12px;font-size:20px}.sub{margin-bottom:4px}}
 /* ---------- HUD ---------- */
 #hud{display:none}
 #cross{position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:5}
@@ -137,7 +157,6 @@ body.dying #foambox,body.dying #cross,body.dying #hz,body.dying .arc,body.dying 
 canvas.dying{filter:grayscale(var(--gs,0)) contrast(calc(1 + var(--gs,0) * .2)) brightness(calc(1 - var(--gs,0) * .12))}
 #board{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(10,14,20,.88);padding:14px 20px;border-radius:12px;display:none;z-index:9;min-width:300px}
 #board td,#board th{padding:5px 14px;text-align:left}#board th{font-size:12px;opacity:.6}
-#status{color:#ffb4ac;font-size:13px;margin-top:10px}
 #touch,#fire,#jump,#reload,#scopebtn,#boardbtn,#joy{display:none}
 body.touch #touch{display:block;position:fixed;inset:0;z-index:3}
 body.touch #fire,body.touch #jump,body.touch #reload,body.touch #scopebtn{display:flex;align-items:center;justify-content:center;position:fixed;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.4);font-weight:800;z-index:10;touch-action:none;backdrop-filter:blur(2px)}
@@ -194,7 +213,6 @@ body.range #score,body.range #feed,body.range #killnote{display:none!important}
 body.touch #rangehud{top:auto;bottom:auto;top:52px;right:8px;width:250px;transform:scale(.85);transform-origin:top right}
 #vig{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%)}
 
-#srvbox{margin:10px 0 4px;font-size:13px;opacity:.85}#srvbox summary{cursor:pointer;opacity:.8}#srvbox input{margin-top:6px}#srvbox .hint{font-size:11.5px;opacity:.6;margin-top:4px}
 #matching{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(12,18,28,.75),rgba(5,8,12,.95));z-index:40}
 #matching .mbox{text-align:center}
 #matching .mt{font:400 30px "Black Han Sans",sans-serif;letter-spacing:2px;margin-top:16px}
@@ -287,6 +305,97 @@ body.building #dronecam{display:block}body.building #ammobox,body.building #hz,b
 body.touch.drone #dronehud{top:96px}body.touch #dronehud .t{font-size:20px}body.touch #dronehud .s{font-size:12px}body.touch #dronehud .k{font-size:11px}
 #score .spare{display:block;font:700 11px "Noto Sans KR",sans-serif;opacity:.85;margin-top:1px}#score .spare b{font-size:12px}
 #dead #spareline{color:#3dffc0}#dead.outall .big{color:#ff6b61}
+
+.srow label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .tog,.srow .seg button{min-height:0!important;white-space:nowrap}
+@media(max-width:760px) and (orientation:portrait){#art svg{width:58%;right:-8%;bottom:-3%}}
+/* ================= mobile HUD (v1.6.0) =================
+   Rules: nothing that only shows information may catch a touch (the movement stick starts anywhere on the left 40%),
+   the left-bottom quarter stays empty for the thumb, every control sits in one right-bottom cluster, and all panels are
+   compact so the fight stays visible. Portrait and landscape share the cluster; only the top row is rearranged. */
+body.touch #hud *{pointer-events:none}
+body.touch #touch,body.touch #fire,body.touch #jump,body.touch #reload,body.touch #scopebtn,body.touch #nadebtn,body.touch #boardbtn,body.touch #choice,body.touch #choice .opt:not(.off),body.touch #kcskip{pointer-events:auto}
+body.touch #fire,body.touch #jump,body.touch #reload,body.touch #scopebtn,body.touch #nadebtn{background:rgba(255,255,255,.1);border-width:2px;white-space:nowrap}
+body.touch #fire{right:calc(20px + env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));width:84px;height:84px;font-size:14px}
+body.touch #jump{right:calc(116px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:12px}
+body.touch #reload{right:calc(122px + env(safe-area-inset-right));bottom:calc(90px + env(safe-area-inset-bottom));width:46px;height:46px;font-size:12px}
+body.touch #nadebtn{right:calc(120px + env(safe-area-inset-right));bottom:calc(150px + env(safe-area-inset-bottom));width:50px;height:50px;font-size:11px;background:rgba(255,210,31,.12)}
+body.touch #scopebtn{right:calc(37px + env(safe-area-inset-right));bottom:calc(156px + env(safe-area-inset-bottom));width:50px;height:50px;font-size:11px}
+body.touch #fire.on,body.touch #jump.on,body.touch #reload.on,body.touch #scopebtn.on,body.touch #nadebtn.on{background:rgba(255,210,63,.45)}
+body.touch #joy{width:104px;height:104px;margin:-52px 0 0 -52px}body.touch #knob{width:44px;height:44px}
+/* top row, landscape (default): stats+foam left, score centre, ammo+feed right, ⚙/점수 under the score */
+body.touch #score{top:calc(4px + env(safe-area-inset-top));border-radius:6px}
+body.touch #score .t{padding:1px 10px;font-size:20px;min-width:44px}
+body.touch #score .mid{padding:2px 8px;font-size:9.5px;line-height:1.25}
+body.touch #score .spare{font-size:9.5px}body.touch #score .spare b{font-size:10px}
+body.touch #foambox{left:calc(8px + env(safe-area-inset-left));top:calc(4px + env(safe-area-inset-top));bottom:auto;width:auto;padding:3px 8px;border-left-width:3px}
+body.touch #fpips{gap:3px}body.touch #fpips i{width:18px;height:8px}
+body.touch #fspd{font-size:13px;margin-top:2px;gap:4px}body.touch #fspd b{font-size:18px}body.touch #fspd svg{width:14px;height:14px}
+body.touch #lives{font-size:10.5px;margin-top:2px;gap:2px}body.touch #lives i{width:8px;height:11px}body.touch #lives span b{font-size:11px}
+body.touch #kd{font-size:10.5px;margin-top:1px}
+body.touch #stats{left:calc(8px + env(safe-area-inset-left));top:auto;bottom:calc(4px + env(safe-area-inset-bottom));max-width:34vw;font-size:9px;padding:2px 5px;opacity:.7}
+body.touch #ammobox{right:calc(8px + env(safe-area-inset-right));top:calc(4px + env(safe-area-inset-top));bottom:auto;min-width:0;padding:2px 8px;border-right-width:3px}
+body.touch #ammo{font-size:22px}body.touch #ammo small{font-size:13px}body.touch #rbw{margin-top:3px}
+body.touch #nadebox{font-size:10.5px;margin-top:2px;white-space:nowrap}
+body.touch #feed{right:calc(8px + env(safe-area-inset-right));top:calc(60px + env(safe-area-inset-top));bottom:auto;font-size:10.5px;max-width:42vw}
+body.touch #feed div{padding:2px 7px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.touch #feed div:nth-child(n+4){display:none}
+body.touch #menubtn{top:calc(50px + env(safe-area-inset-top));left:50%;transform:translateX(calc(-100% - 5px));width:34px;height:34px;font-size:16px}
+body.touch #boardbtn{top:calc(50px + env(safe-area-inset-top));bottom:auto;left:50%;right:auto;transform:translateX(5px);height:34px;padding:0 10px;font-size:11px;border-radius:17px;border:1px solid rgba(255,255,255,.2)}
+body.touch #killnote{font-size:17px;max-width:92vw;overflow:hidden;text-overflow:ellipsis}body.touch #killnote.streak{font-size:21px}body.touch #killnote.ram{font-size:19px}
+body.touch #nadehint{font-size:12px}
+body.touch #skull{transform:translate(-50%,-50%) scale(.72)}
+body.touch #pickpop{transform:translate(-50%,-50%) scale(.75)}
+body.touch #rldone{font-size:14px}
+body.touch #dead .big{font-size:clamp(44px,12vw,72px);letter-spacing:.12em;white-space:nowrap}
+body.touch #dead .s{font-size:13px}
+body.touch #choice .opts{gap:8px}body.touch #choice .opt{min-width:min(150px,40vw);padding:8px 10px;font-size:14px}body.touch #choice .bar{width:min(308px,82vw)}
+body.touch #banner{font-size:clamp(34px,9vw,56px)}
+body.touch #board{min-width:min(300px,92vw);max-height:70vh;overflow:auto;font-size:13px;padding:10px 12px}body.touch #board td,body.touch #board th{padding:4px 8px}
+body.touch #dronehud{top:calc(92px + env(safe-area-inset-top))!important}
+/* shooting range panel on touch: a small chip on the left; tap the title to open the sliders */
+body.touch #rangehud{transform:none;left:calc(8px + env(safe-area-inset-left));right:auto;top:calc(76px + env(safe-area-inset-top));width:min(250px,60vw);padding:6px 10px;max-height:calc(100% - 96px);overflow:auto}
+body.touch #rangehud h3{font-size:15px;cursor:pointer}body.touch #rangehud h3:after{content:" ▾ 감도";font:700 11px "Noto Sans KR",sans-serif;opacity:.7}
+body.touch #rangehud.open h3:after{content:" ▴ 접기"}
+body.touch #rangehud>div:not(.rstat){display:none}body.touch #rangehud.open>div{display:block}body.touch #rangehud.open>.rb{display:flex}
+body.touch #rangehud .rstat{font-size:11px;margin:2px 0}
+body.touch #rangehud .rb button{font-size:12px;white-space:nowrap;padding:8px 6px;min-height:0}
+body.touch #menubtn,body.touch #boardbtn{min-height:0;padding:0}body.touch #boardbtn{padding:0 10px}
+body.touch.range #foambox{display:none}
+/* portrait phones: the score takes the middle of a narrow top row, so the side panels move just below it */
+@media(orientation:portrait){
+  body.touch #foambox{top:calc(50px + env(safe-area-inset-top))}
+  body.touch #ammobox{top:calc(50px + env(safe-area-inset-top))}
+  body.touch #feed{top:calc(104px + env(safe-area-inset-top))}
+  body.touch #stats{bottom:auto;top:calc(112px + env(safe-area-inset-top));max-width:46vw}
+  body.touch #menubtn{top:calc(6px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));transform:none}
+  body.touch #boardbtn{top:calc(6px + env(safe-area-inset-top));left:auto;right:calc(8px + env(safe-area-inset-right));transform:none}
+  body.touch #rangehud{top:calc(150px + env(safe-area-inset-top))}
+  body.touch #dronehud{top:calc(120px + env(safe-area-inset-top))!important}
+}
+/* very short landscape screens (browser bars visible): keep only the newest two feed lines */
+@media(orientation:landscape) and (max-height:380px){body.touch #feed div:nth-child(n+3){display:none}}
+
+/* portrait/landscape switch (touch devices only) */
+.orbtn{display:none!important}
+body.tdev .orbtn{display:flex!important;align-items:center;justify-content:center;gap:6px}
+.orbtn svg{width:22px;height:22px;flex:none;transition:transform .3s}.orbtn.land svg{transform:rotate(90deg)}
+#orientm{position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:3;width:auto;min-height:0;margin:0;padding:8px 14px 8px 10px;border-radius:999px;font-size:14px;font-weight:800;background:rgba(10,14,20,.6);color:#fff;border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(4px)}
+#menu.settings #orientm{display:none!important}
+#orientp.wide{gap:8px}
+#orienth{position:fixed;z-index:12;width:34px;height:34px;min-height:0;padding:0;margin:0;border-radius:50%;background:rgba(10,14,20,.55);border:1px solid rgba(255,255,255,.2);color:#fff;top:calc(50px + env(safe-area-inset-top));left:50%;transform:translateX(calc(-200% - 10px))}
+#orienth svg{width:18px;height:18px}
+body:not(.touch) #orienth,body.killcam #orienth{display:none!important}
+@media(orientation:portrait){#orienth{top:calc(6px + env(safe-area-inset-top));left:calc(48px + env(safe-area-inset-left));transform:none}}
+#rotatehint{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(5,8,12,.88);text-align:center;padding:24px}
+#rotatehint.show{display:flex}
+#rotatehint .rt{font:400 26px "Black Han Sans",sans-serif;letter-spacing:1px;margin-top:22px;color:#ffd23f}
+#rotatehint .rs{font-size:13px;opacity:.8;margin-top:10px;line-height:1.6}
+#rotatehint .phone{width:56px;height:92px;margin:0 auto;border:4px solid #fff;border-radius:12px;position:relative;animation:rph 1.6s ease-in-out infinite}
+#rotatehint .phone i{position:absolute;left:50%;bottom:5px;width:12px;height:4px;margin-left:-6px;border-radius:2px;background:#fff}
+#rotatehint.toland .phone{animation-name:rphl}
+@keyframes rphl{0%,15%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
+@keyframes rph{0%,15%{transform:rotate(-90deg)}55%,100%{transform:rotate(0)}}
 </style>
 </head>
 <body>
@@ -295,31 +404,46 @@ body.touch.drone #dronehud{top:96px}body.touch #dronehud .t{font-size:20px}body.
   <div id="art"><div class="vs">5 <b>VS</b> 5<br><span style="font-size:.5em;opacity:.8">사람 1대1 + 팀마다 AI 4명</span></div>
     <svg viewBox="0 0 300 260" aria-hidden="true"><g fill="#0b0e13" opacity=".85"><rect x="95" y="40" width="60" height="58" rx="6"/><rect x="88" y="22" width="74" height="30" rx="10" fill="#ffd23f"/><rect x="100" y="54" width="52" height="12" fill="#26323f"/><rect x="80" y="100" width="92" height="96" rx="8"/><rect x="95" y="196" width="28" height="64"/><rect x="130" y="196" width="28" height="64"/><rect x="40" y="118" width="230" height="22" rx="4"/><rect x="250" y="112" width="50" height="10"/><rect x="120" y="140" width="22" height="34"/></g></svg>
     <div class="logo">AI<span>SHOT</span></div></div>
-  <div class="panel">
-    <h2>출격 준비</h2>
-    <div class="sub"><b id="ver">v1.5.6 강하 작전</b> · 5대5 팀전 · 30킬 또는 상대 로봇 전멸</div>
-    <label for="name">닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
-    <label for="ping">연습 모드 네트워크 환경 (렉 체감 테스트)</label>
-    <select id="ping">
-      <option value="0" selected>0ms (지연 없음, 기본)</option>
-      <option value="40">핑 40ms ±5 (좋은 유선)</option>
-      <option value="80">핑 80ms ±10 (보통)</option>
-      <option value="120">핑 120ms ±25, 손실 1% (모바일 데이터)</option>
-      <option value="200">핑 200ms ±40, 손실 2% (나쁜 환경)</option>
-    </select>
-    <div id="msens" class="sset"></div>
-    <button id="rangebtn" class="ghost">🎯 사격장 · 감도 테스트</button>
-    <button id="play">게임 시작 · 1대1 매칭</button>
-    <button id="online" class="ghost" style="display:block">봇전 바로 시작 · 나 + AI 4명 vs AI 5명</button>
-    <details id="srvbox"><summary>온라인 서버 주소 (선택)</summary><input id="srv" placeholder="예: https://xxxx.trycloudflare.com" spellcheck="false"><div class="hint">서버를 띄운 주소를 넣으면 사람과 1대1 매칭합니다. 10초 안에 상대가 없으면 봇전으로 시작합니다.</div></details>
+  <div class="panel" id="home">
+    <div class="sub"><b id="ver">v1.6.1 화면 전환</b><span class="dot">·</span><span>5대5 로봇 폼탄전</span></div>
+    <button id="play" class="big"><span class="bt">전쟁 시작</span><span class="bs">서버가 있으면 1대1 매칭 · 없으면 바로 봇전</span></button>
+    <button id="setbtn" class="ghost big2">설정</button>
     <div id="status"></div>
-    <div class="help"><b>PC</b> 화면 클릭 후 마우스 조준 · WASD 이동 · 스페이스 점프 · 좌클릭 사격 · R 재장전 · 우클릭(누르는 동안) 스코프 · Tab 점수판<br><b>모바일</b> 왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 사격 버튼은 누른 채 드래그하면 조준도 됨 · 스코프 버튼으로 확대</div>
   </div>
+  <button id="orientm" class="orbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9a8 8 0 0 1 4-5M21 15a8 8 0 0 1-4 5" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round"/><path d="M2 5l1 4 4-1M22 19l-1-4-4 1" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ol">가로 화면</span></button>
+  <div id="setview" aria-label="설정"><div class="sv">
+    <div class="svhead"><button id="setback" class="ghost" aria-label="뒤로">←</button><h2>설정</h2></div>
+    <div class="svgrid">
+      <section><h3>플레이어</h3>
+        <label for="name">닉네임</label><input id="name" maxlength="16" placeholder="플레이어">
+        <h3 class="mt">다른 모드</h3>
+        <button id="online" class="ghost">봇전 바로 시작<small>나 + AI 4명 vs AI 5명</small></button>
+        <button id="rangebtn" class="ghost">🎯 사격장 · 감도 테스트</button>
+      </section>
+      <section><h3>조작 · 화면 · 소리</h3><div id="msens" class="sset"></div></section>
+      <section><h3>네트워크</h3>
+        <label for="ping">연습 모드 네트워크 환경 (렉 체감 테스트)</label>
+        <select id="ping">
+          <option value="0" selected>0ms (지연 없음, 기본)</option>
+          <option value="40">핑 40ms ±5 (좋은 유선)</option>
+          <option value="80">핑 80ms ±10 (보통)</option>
+          <option value="120">핑 120ms ±25, 손실 1% (모바일 데이터)</option>
+          <option value="200">핑 200ms ±40, 손실 2% (나쁜 환경)</option>
+        </select>
+        <label for="srv">온라인 서버 주소 (선택)</label><input id="srv" placeholder="예: https://xxxx.trycloudflare.com" spellcheck="false">
+        <div class="hint">서버 주소를 넣으면 '전쟁 시작'이 사람과 1대1 매칭합니다. 10초 안에 상대가 없으면 봇전으로 시작합니다.</div>
+      </section>
+      <section><h3>조작법</h3>
+        <div class="help"><b>PC</b> 화면 클릭 후 마우스 조준 · WASD 이동 · 스페이스 점프 · 좌클릭 사격 · R 재장전 · 우클릭(누르는 동안) 스코프 · Q/G 폼수류탄 · Tab 점수판 · ESC 일시정지<br><b>모바일</b> 왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 사격 버튼은 누른 채 드래그하면 조준도 됨 · 스코프 버튼으로 확대 · 가로/세로 모두 지원</div>
+      </section>
+    </div>
+  </div></div>
 </div>
 <div id="pause"><div class="box"><h2>일시 정지 · 설정</h2><div class="note" id="pnote"></div><div id="pset"></div>
-  <div class="btns"><button id="presume">계속하기 (ESC)</button><button id="prange" class="ghost">사격장에서 감도 맞추기</button><button id="pquit">게임 나가기</button></div>
+  <div class="btns"><button id="presume">계속하기 (ESC)</button><button id="orientp" class="ghost orbtn wide"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9a8 8 0 0 1 4-5M21 15a8 8 0 0 1-4 5" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round"/><path d="M2 5l1 4 4-1M22 19l-1-4-4 1" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ol">가로 화면</span></button><button id="prange" class="ghost">사격장에서 감도 맞추기</button><button id="pquit">게임 나가기</button></div>
   <div class="keys">WASD 이동 · 스페이스 점프 · 좌클릭 사격 · 우클릭 스코프 · R 재장전 · Tab 점수판 · ESC 메뉴</div></div></div>
-<button id="menubtn" aria-label="설정">⚙</button>
+<button id="menubtn" aria-label="설정">⚙</button><button id="orienth" class="orbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9a8 8 0 0 1 4-5M21 15a8 8 0 0 1-4 5" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round"/><path d="M2 5l1 4 4-1M22 19l-1-4-4 1" fill="none" stroke="#ffd23f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<div id="rotatehint"><div class="rbox"><div class="phone"><i></i></div><div class="rt">휴대폰을 가로로 돌려주세요</div><div class="rs">돌려도 그대로면 휴대폰의 <b>화면 회전 잠금</b>을 꺼주세요<br>(아이폰: 제어 센터의 자물쇠 아이콘)</div><div class="rs" style="opacity:.5">화면을 누르면 닫힘</div></div></div>
 <div id="rangehud"><h3>🎯 사격장</h3><div style="font-size:12px;opacity:.65">표적은 쏘지 않습니다. 9~44m, 절반은 좌우로 움직입니다. 감도를 바꾸면 바로 적용됩니다.</div>
   <div class="rstat" id="rstat"></div><div id="rset"></div>
   <div class="rb"><button id="rreset" class="ghost">기록 초기화</button><button id="rgo">감도 확정 · 메뉴로</button></div></div>

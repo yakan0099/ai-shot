@@ -5,7 +5,7 @@ const mobile = process.argv[3] === 'mobile';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow&gfx=low'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 }); await p.click('#online');
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow&gfx=low'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 }); await p.click('#setbtn'); await p.click('#online');
 await p.waitForFunction(() => window.__aishot && window.__aishot.net.self?.alive && !document.body.classList.contains('deploying'), null, { timeout: 30000 });
 await p.waitForTimeout(800);
 await p.evaluate(() => { const a = window.__aishot; a.input.pitch = 0.2; { const q = a.net.pred; let best = 0, by = 0; for (let k = 0; k < 32; k++) { const y = k * Math.PI / 16, d = window.__ray([q.x, q.y + 1.6, q.z], [-Math.sin(y), 0, -Math.cos(y)]); if (d > best) { best = d; by = y; } } a.input.yaw = by; } window.__bursts = []; const o = a.net.onNadeBurst; a.net.onNadeBurst = (x, y, z, mine) => { if (mine) window.__bursts.push({ x, y, z }); o(x, y, z, mine); }; });
