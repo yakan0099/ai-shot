@@ -67,13 +67,14 @@ export class Renderer {
     let gl: WebGL2RenderingContext | null = null;
     try { gl = canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null; } catch { gl = null; }
     const r = this.renderer = new THREE.WebGLRenderer(gl ? { canvas, context: gl, antialias: !mobile, powerPreference: 'high-performance', stencil: false } : { canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
-    this.pixelRatio = Math.min(devicePixelRatio, 1.5); // start moderate; dynamic resolution raises it if there is headroom
+    this.pixelRatio = Math.min(devicePixelRatio, 1); // start at 1x; automatic quality raises it only while the frame rate holds
     r.setPixelRatio(this.pixelRatio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.autoClear = false; r.info.autoReset = false;
     const noShadow = /noshadow/.test(location.search);
-    if (!mobile && !noShadow) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; }
+    // the sun and the map never move, so the shadow map is drawn once (not every frame); players use blob shadows
+    if (!mobile && !noShadow) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true; }
 
     this.baseFov = mobile ? 80 : 90;
     this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.05, 400);
@@ -89,11 +90,12 @@ export class Renderer {
       uniforms: { top: { value: new THREE.Color(0x3f7fc8) }, hor: { value: new THREE.Color(0xe6dccb) }, sunDir: { value: new THREE.Vector3(25, 45, 15).normalize() }, time: this.skyTime },
       vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       // gradient + soft drifting clouds (value-noise fbm) + sun disc and glow
+      defines: { OCT: mobile ? 3 : 5 },
       fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform float time; varying vec3 vp;
         float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
           return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
-        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < OCT; k++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
         void main(){
           float h = clamp(vp.y*1.6,0.0,1.0); vec3 col = mix(hor, top, pow(h,0.7));
           if (vp.y > 0.02) {
@@ -105,13 +107,14 @@ export class Renderer {
           col += vec3(1.0, 0.86, 0.6) * (pow(sd, 600.0) * 3.0 + pow(sd, 12.0) * 0.25);
           gl_FragColor = vec4(col, 1.0); }`,
     }));
-    sky.renderOrder = -1; this.scene.add(sky);
+    // drawn after the opaque scene with depth test on: the cloud shader only runs on pixels where sky is visible
+    sky.renderOrder = 1; this.scene.add(sky);
 
     this.scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5c5040, 1.25));
     const sun = new THREE.DirectionalLight(0xfff0d6, 2.4);
     sun.position.set(25, 45, 15);
     if (!mobile) {
-      sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+      sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
       const sc = sun.shadow.camera; sc.left = -36; sc.right = 36; sc.top = 36; sc.bottom = -36; sc.near = 1; sc.far = 120;
       sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
     }
@@ -266,9 +269,9 @@ export class Renderer {
       part(0.05, 0.12, 0.06, C.gun2, 0.12, 1.15, -0.4),
     ];
     const mat = this.playerMat.clone(); mat.emissive = new THREE.Color(0xffffff); mat.emissiveIntensity = 0;
-    const bm = new THREE.Mesh(mergeGeometries(body), mat); bm.castShadow = true; g.add(bm);
+    const bm = new THREE.Mesh(mergeGeometries(body), mat); g.add(bm);
     const legGeo = mergeGeometries([part(0.17, 0.62, 0.2, C.pants, 0, -0.33, 0), part(0.18, 0.16, 0.26, C.boots, 0, -0.72, -0.03), part(0.19, 0.12, 0.06, C.dark, 0, -0.38, -0.11)]);
-    const leg = (x: number) => { const m = new THREE.Mesh(legGeo, mat); m.position.set(x, 0.8, 0); m.castShadow = true; g.add(m); return m; };
+    const leg = (x: number) => { const m = new THREE.Mesh(legGeo, mat); m.position.set(x, 0.8, 0); g.add(m); return m; };
     const legL = leg(-0.11), legR = leg(0.11);
     // glowing team band on the helmet and chest: readable at any distance (unlit, so it pops in shade too)
     const band = new THREE.Mesh(this.bandGeo, mate ? this.bandMat[1] : this.bandMat[0]); g.add(band);
@@ -282,12 +285,13 @@ export class Renderer {
     return { mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0 };
   }
 
+  private seen = new Set<number>();
   updatePlayers(list: RemoteView[], myTeam: number, frameMs = 16) {
     if (myTeam !== this.zoneTeam) { // my side's spawn zone is blue, the enemy's red
       this.zoneTeam = myTeam;
       this.zones.forEach((z, i) => (z.material as THREE.MeshBasicMaterial).color.setHex(TEAM_COLOR[i === myTeam ? 1 : 0]));
     }
-    const seen = new Set<number>();
+    const seen = this.seen; seen.clear();
     for (const p of list) {
       seen.add(p.id);
       let v = this.players.get(p.id);

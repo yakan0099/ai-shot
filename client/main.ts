@@ -16,6 +16,21 @@ import { initAudio, sfxEmpty, sfxHit, sfxDeath, sfxHeadshotKill, sfxHurt, sfxKil
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
 
+// Display refresh interval, measured from requestAnimationFrame while frames are cheap (menu) and
+// lowered later if the game ever sees faster frames. Automatic quality aims for this rate.
+let refreshEst = 1000 / 60;
+{
+  const iv: number[] = []; let l = 0;
+  const probe = (t: number) => {
+    if (l) { const d = t - l; if (d > 2 && d < 50) iv.push(d); }
+    l = t;
+    if (iv.length >= 30 && iv.length % 10 === 0) { const a = iv.slice(-90).sort((x, y) => x - y), e = a[Math.floor(a.length * 0.25)]; refreshEst = iv.length === 30 ? e : Math.min(refreshEst, e); }
+    if (iv.length < 600) requestAnimationFrame(probe);
+  };
+  requestAnimationFrame(probe);
+}
+const refreshMs = () => refreshEst;
+
 const PRESETS: Record<string, LinkParams> = {
   '0': { latencyMs: 0, jitterMs: 0, lossPct: 0 },
   '40': { latencyMs: 20, jitterMs: 5, lossPct: 0 },
@@ -300,7 +315,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
 
   let acc = 0, last = performance.now();
   let fpsFrames = 0, fpsT = last, fps = 0, frameAvg = 16;
-  let hudT = 0, lowT = 0, highT = 0;
+  let hudT = 0, lowT = 0, highT = 0, raisedAt = -1e9, prCeil = Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2);
 
   const alive0 = () => net.self?.alive !== false;
   const assist = new AimAssist();
@@ -340,7 +355,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     input.frame(dt);
     net.update(dt);
     const remotes = net.remotes();
-    remotesNow = new Map(remotes.map(p => [p.id, p]));
+    remotesNow.clear(); for (const q of remotes) remotesNow.set(q.id, q);
 
     // fire-held aim assist (tracks the enemy nearest the crosshair)
     remoteSteps(remotes);
@@ -423,7 +438,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       else {
         const p = net.pred, o = [p.x, p.y + EYE_HEIGHT, p.z], d = aimDir(input.yaw, input.pitch);
         let t = raycastMap(o, d, WEAPON_RANGE);
-        for (const q of net.remotes()) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD); if (h && h.t < t) t = h.t; }
+        for (const q of remotes) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD); if (h && h.t < t) t = h.t; }
         const rad = AIM_PAD / (Math.max(0.5, t) * Math.tan(r.camera.fov * Math.PI / 360)) * (innerHeight / 2);
         const size = Math.max(4, rad * 2);
         const key = Math.round(size * 2);
@@ -447,11 +462,23 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     // fps + dynamic resolution
     fpsFrames++; frameAvg += (dt - frameAvg) * 0.05;
     if (now - fpsT >= 500) { fps = fpsFrames * 1000 / (now - fpsT); fpsFrames = 0; fpsT = now; }
-    if (frameAvg > 19) { lowT += dt; highT = 0; } else if (frameAvg < 12) { highT += dt; lowT = 0; } else { lowT = highT = 0; }
-    if (!autoQuality) { lowT = highT = 0; }
-    if (lowT > 1500 && r.shadows) { r.disableShadows(); lowT = 0; } // drop shadows first, then resolution
-    else if (lowT > 2000 && r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.2)); onResize(); lowT = 0; }
-    if (highT > 5000 && r.pixelRatio < Math.min(devicePixelRatio, input.isTouch ? 1.5 : 2)) { r.setPixelRatio(r.pixelRatio + 0.1); onResize(); highT = 0; }
+    // automatic quality: aim for the display's refresh rate (PC up to 144 fps, mobile 60 fps).
+    // Lower resolution/shadows when frames are missed; raise resolution only while the target holds,
+    // and never go back above a level that already missed frames (no oscillation).
+    const budget = Math.max(refreshMs(), 1000 / (input.isTouch ? 60 : 144));
+    if (frameAvg > budget * 1.12) { lowT += dt; highT = 0; } else if (frameAvg < budget * 1.04) { highT += dt; lowT = 0; } else { lowT = highT = 0; }
+    if (!autoQuality || paused) { lowT = highT = 0; }
+    if (lowT > 1000) {
+      lowT = 0; frameAvg = budget;
+      if (now - raisedAt < 6000) prCeil = Math.max(0.6, r.pixelRatio - 0.1); // that last step up was too much
+      if (r.pixelRatio > 1) { r.setPixelRatio(Math.max(1, r.pixelRatio - 0.25)); onResize(); }
+      else if (r.shadows) r.disableShadows();
+      else if (r.pixelRatio > 0.6) { r.setPixelRatio(Math.max(0.6, r.pixelRatio - 0.1)); onResize(); }
+    }
+    if (highT > 4000) {
+      highT = 0;
+      if (r.pixelRatio + 0.05 < prCeil) { r.setPixelRatio(Math.min(prCeil, r.pixelRatio + 0.1)); onResize(); raisedAt = now; }
+    }
 
     hudT += dt;
     if (hudT > 100) {
@@ -475,7 +502,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (killcam) $('banner').style.display = 'none';
       if (s && !s.alive) $('respawn').textContent = (s.respawn / 60).toFixed(1);
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
-      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x`;
+      $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x · 화면 ${Math.round(1000 / refreshMs())}Hz`;
       if (input.keys.has('Tab')) showBoard(); else $('board').style.display = 'none';
     }
   };

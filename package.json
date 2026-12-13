@@ -22,5 +22,8 @@
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.0",
     "typescript": "^7.0.2"
+  },
+  "optionalDependencies": {
+    "koffi": "^3.5.0"
   }
 }

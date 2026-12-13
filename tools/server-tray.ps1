@@ -139,12 +139,16 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 
 # ---- 2. 필요한 파일 설치 (처음 한 번만) ----
 $need = @('ws', 'three', 'esbuild') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Root "node_modules\$_\package.json")) }
+# koffi (선택): Windows 1ms 타이머로 서버 틱을 고르게. 설치 실패해도 서버는 동작하므로 한 번만 시도
+$koffiMark = Join-Path $Root 'node_modules\.aishot-koffi-tried'
+if (-not $need -and -not (Test-Path -LiteralPath (Join-Path $Root 'node_modules\koffi\package.json')) -and -not (Test-Path -LiteralPath $koffiMark)) { $need = @('koffi') }
 if ($need) {
   Set-Status "필요한 파일을 설치하고 있습니다.`n(처음 한 번만, 1~2분 걸릴 수 있어요)"
   $log = Join-Path $LogDir 'install.log'
   if ((Wait-Proc (Start-Hidden 'npm install --no-audit --no-fund' $log)) -ne 0) {
     Fail ("필요한 파일 설치에 실패했습니다. 인터넷 연결을 확인하고 다시 실행해 주세요.`n`n" + (Log-Tail $log))
   }
+  try { Set-Content -LiteralPath $koffiMark -Value 'tried' } catch {}
 }
 
 # ---- 3. 게임 빌드 ----

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { TICK_MS } from '../shared/constants';
 import { Game } from './game';
+import { setupHighResTimers } from './hires';
+const timerInfo = setupHighResTimers();
 
 const PORT = Number(process.env.PORT || 8080);
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -27,7 +29,7 @@ function pickRoom(): { game: Game; team: number } {
 }
 const anyGame = () => [...rooms][0];
 const server = http.createServer((req, res) => {
-  if (req.url === '/health') { const game = anyGame(); const t = (game?.stats.tickMs ?? []).slice(-3600).sort((a, b) => a - b); res.end(JSON.stringify({ ok: true, waiting: queue.length, rooms: rooms.size, humans: [...rooms].reduce((n, g) => n + g.humanCount(), 0), tick: game?.tick ?? 0, players: game?.players.size ?? 0, tickP99: t[Math.floor(t.length * 0.99)] ?? 0, tickMax: t[t.length - 1] ?? 0, uptimeTicksVsWall: game ? game.tick / ((performance.now() - startedAt) / TICK_MS) : 0 })); return; }
+  if (req.url === '/health') { const game = anyGame(); const t = (game?.stats.tickMs ?? []).slice(-3600).sort((a, b) => a - b); res.end(JSON.stringify({ ok: true, waiting: queue.length, rooms: rooms.size, humans: [...rooms].reduce((n, g) => n + g.humanCount(), 0), tick: game?.tick ?? 0, players: game?.players.size ?? 0, tickP99: t[Math.floor(t.length * 0.99)] ?? 0, tickMax: t[t.length - 1] ?? 0, uptimeTicksVsWall: game ? game.tick / ((performance.now() - startedAt) / TICK_MS) : 0, ...gapStats(), timer: timerInfo })); return; }
   if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   const pathname = (req.url ?? '/').split('?')[0];
   const file = pathname === '/' ? 'index.html' : path.normalize(pathname).replace(/^([/\\])+/, '');
@@ -79,17 +81,26 @@ wss.on('connection', (ws, req) => {
 void pickRoom;
 
 // precise fixed-rate loop (setTimeout drifts; catch up from a high-resolution clock)
-let next = performance.now();
+let next = performance.now(), lastTickAt = 0;
+const tickGap: number[] = []; // wall time between consecutive ticks (should be ~16.7 ms; bursts = stutter)
 function loop() {
   const now = performance.now();
   let n = 0;
-  while (now >= next && n++ < 5) { for (const g of rooms) g.step(); next += TICK_MS; }
+  while (now >= next && n++ < 5) {
+    const t = performance.now(); if (lastTickAt) { tickGap.push(t - lastTickAt); if (tickGap.length > 7200) tickGap.splice(0, 3600); } lastTickAt = t;
+    for (const g of rooms) g.step(); next += TICK_MS;
+  }
   if (now - next > 250) next = now; // after a long pause, don't spiral
-  setTimeout(loop, Math.max(0, next - performance.now() - 1));
+  setTimeout(loop, Math.max(0, next - performance.now() - 0.5));
 }
 loop();
+function gapStats() {
+  const t = tickGap.slice(-3600).sort((a, b) => a - b);
+  return { gapP50: +(t[t.length >> 1] ?? 0).toFixed(2), gapP99: +(t[Math.floor(t.length * 0.99)] ?? 0).toFixed(2), burst: t.filter(x => x < 4).length };
+}
 setInterval(() => {
   const t = [...rooms].flatMap(g => g.stats.tickMs.slice(-600)).sort((a, b) => a - b);
-  console.log(`[rooms ${rooms.size}] humans=${[...rooms].reduce((n, g) => n + g.humanCount(), 0)} tick p50=${(t[t.length >> 1] ?? 0).toFixed(3)}ms p99=${(t[Math.floor(t.length * 0.99)] ?? 0).toFixed(3)}ms`);
+  const g = gapStats();
+  console.log(`[rooms ${rooms.size}] humans=${[...rooms].reduce((n, g) => n + g.humanCount(), 0)} tick p50=${(t[t.length >> 1] ?? 0).toFixed(3)}ms p99=${(t[Math.floor(t.length * 0.99)] ?? 0).toFixed(3)}ms interval p50=${g.gapP50}ms p99=${g.gapP99}ms bursts=${g.burst}`);
 }, 30000);
-server.listen(PORT, () => console.log(`AI SHOT server on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`AI SHOT server on http://localhost:${PORT}` + (timerInfo ? ` (${timerInfo})` : '')));

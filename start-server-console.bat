@@ -6,6 +6,7 @@ where node >nul 2>nul
 if errorlevel 1 goto nonode
 if not exist node_modules echo [1/3] 필요한 파일 설치 중... (처음 한 번만)
 if not exist node_modules call npm install --no-audit --no-fund
+if not exist node_modules\koffi if not exist node_modules\.aishot-koffi-tried (call npm install --no-audit --no-fund & echo tried> node_modules\.aishot-koffi-tried)
 echo [2/3] 게임 빌드 중...
 call node build.mjs all
 start "AI SHOT 게임 서버 - 이 창을 닫으면 서버가 꺼집니다" cmd /k node dist/server.mjs
