@@ -1,4 +1,4 @@
-import { BUILD_TICKS, CHOICE_TICKS, NADE_FUSE, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { BUILD_TICKS, CHOICE_TICKS, NADE_FUSE, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, MOVE_SPEED, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, breakReady, raycastMap, rayPlayer, stepNade, throwNade } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -14,7 +14,7 @@ import { currentMap, mapId, TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
 import { orientButton, applySavedOrientation } from './orient';
-import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, driveHum, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -456,7 +456,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }
   };
   // remote footsteps (positioned), respawn, round result sounds
-  const stepMem = new Map<number, { x: number; z: number; acc: number }>();
+  const stepMem = new Map<number, { x: number; z: number; acc: number }>(); let driveYaw = 0;
   const remoteSteps = (list: { id: number; x: number; y: number; z: number; alive: boolean; drone: boolean }[]) => {
     const me = net.pred;
     // rotor buzz: my own drone, or the nearest one around me (you hear an incoming drone before you see it)
@@ -464,6 +464,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (alive0() && net.pred.drone && !killcam) { lv = net.pred.frozen ? 0.3 : 0.55; sp = Math.hypot(net.pred.vx, net.pred.vy, net.pred.vz); }
       else for (const q of list) { if (!q.alive || !q.drone) continue; const dx = q.x - me.x, dz = q.z - me.z, d = Math.hypot(dx, q.y - me.y, dz); const l = Math.max(0, 1 - d / 28); if (l > lv) { lv = l; pan = -Math.sin(Math.atan2(-dx, -dz) - input.yaw); sp = 11; } }
       droneHum(paused ? 0 : lv, pan, sp); }
+    { // my robot's drive train: servos/gears hum while walking or turning on foot
+      const pr = net.pred, hs = Math.hypot(pr.vx, pr.vz), on = alive0() && !pr.drone && !killcam && !paused && pr.frozen === 0 && pr.build === 0;
+      let dy = input.yaw - driveYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); driveYaw = input.yaw;
+      const turn = Math.min(1, Math.abs(dy) * 25), mv = pr.onGround ? Math.min(1, hs / MOVE_SPEED) : 0.3 * Math.min(1, hs / MOVE_SPEED);
+      driveHum(on ? Math.max(mv, turn * 0.6) : 0, Math.max(mv, turn)); }
     for (const q of list) {
       if (q.drone) continue;
       const m = stepMem.get(q.id); if (!m) { stepMem.set(q.id, { x: q.x, z: q.z, acc: 0 }); continue; }
