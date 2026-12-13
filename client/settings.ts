@@ -41,9 +41,9 @@ const ROWS: Row[] = [
   { k: 'sfx', label: '효과음', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
   { k: 'voice', label: '헤드샷 음성' },
   { k: 'assist', label: '연사 에임 보정' },
-  { k: 'deploy', label: '투입 연출 (수송선 강하)' },
+  { k: 'deploy', label: '투입 연출' },
   { k: 'stats', label: '핑/FPS 표시' },
-  { k: 'quality', label: '그래픽 품질', opts: [['auto', '자동'], ['high', '높음'], ['low', '낮음 (빠름)']] },
+  { k: 'quality', label: '그래픽 품질', opts: [['auto', '자동'], ['high', '높음'], ['low', '낮음·빠름']] },
 ];
 
 /** Build the settings controls into a container. */

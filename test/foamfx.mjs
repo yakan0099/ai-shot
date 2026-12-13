@@ -6,7 +6,7 @@ const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
 await p.addInitScript(() => { if (!localStorage.getItem('aishot.settings')) localStorage.setItem('aishot.settings', JSON.stringify({ assist: false })); });
 await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow');
-await p.click('#rangebtn'); await p.waitForTimeout(2000);
+await p.click('#setbtn'); await p.click('#rangebtn'); await p.waitForTimeout(2000);
 await p.evaluate(() => { const a = window.__aishot; window.__ev = []; const o = a.net.onEvent; a.net.onEvent = (e) => { window.__ev.push([e.type, e.c]); o(e); }; });
 const aim = (head) => p.evaluate((head) => { const a = window.__aishot, me = a.net.pred; const ts = a.net.remotes().filter(r => r.alive).sort((x, y) => Math.hypot(x.x - me.x, x.z - me.z) - Math.hypot(y.x - me.x, y.z - me.z)); const t = ts[0];
   const dx = t.x - me.x, dz = t.z - me.z; a.input.yaw = Math.atan2(-dx, -dz); a.input.pitch = Math.atan2(t.y + (head ? 1.63 : 1.05) - me.y - 1.6, Math.hypot(dx, dz)); return t.id; }, head);

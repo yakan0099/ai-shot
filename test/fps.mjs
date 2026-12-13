@@ -12,7 +12,7 @@ await p.addInitScript(() => {
   window.requestAnimationFrame = (cb) => raf((t) => { const s = performance.now(); cb(t); if (window.__measure) window.__js.push(performance.now() - s); });
 });
 p.on('pageerror', e => console.log('PAGEERROR', e.message));
-await p.goto(url); if (await p.$('#ping')) await p.selectOption('#ping', '0').catch(() => {});
+await p.goto(url); if (await p.$('#ping')) await p.$eval('#ping', (e, v) => { e.value = v; }, '0').catch(() => {});
 await p.click('#play');
 await p.waitForTimeout(15400) /* + drop-in at match start (10s) */;
 await p.evaluate(() => { window.__ft = []; let l = performance.now(); const f = () => { const n = performance.now(); window.__ft.push(n - l); l = n; requestAnimationFrame(f); }; requestAnimationFrame(f); window.__measure = true; });

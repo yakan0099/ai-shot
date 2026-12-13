@@ -186,6 +186,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const rangeStats = () => { $('rstat').innerHTML = `사격 <b>${rs.shots}</b> · 명중률 <b>${rs.shots ? Math.round(100 * rs.hits / rs.shots) : 0}%</b> · 헤드샷 <b>${rs.hits ? Math.round(100 * rs.heads / rs.hits) : 0}%</b> · 처치 <b>${rs.kills}</b>`; };
   if (range) {
     buildSettingsUI($('rset'), input.isTouch, ['sens', 'touchSens', 'scopeSens', 'fov', 'assist']);
+    $('rangehud').querySelector('h3')!.addEventListener('click', () => $('rangehud').classList.toggle('open'));
     $('rreset').onclick = () => { rs.shots = rs.hits = rs.heads = rs.kills = 0; rangeStats(); };
     $('rgo').onclick = () => { sessionStorage.removeItem('aishot.next'); location.reload(); };
     rangeStats();
@@ -818,7 +819,20 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
 
 // ---------- menu ----------
 ($('name') as HTMLInputElement).value = localStorage.getItem('aishot.name') ?? '';
-buildSettingsUI($('msens'), matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window, ['sens', 'touchSens']);
+buildSettingsUI($('msens'), matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
+// main screen has two choices: 전쟁 시작 (#play) and 설정; everything else lives in the settings view
+let setOpen = false;
+function showSettings(on: boolean, fromHistory = false) {
+  if (setOpen === on) return; setOpen = on;
+  $('menu').classList.toggle('settings', on);
+  if (on) { $('setview').scrollTop = 0; if (!fromHistory) try { history.pushState({ aishotSet: 1 }, ''); } catch { /* file:// etc */ } }
+  else if (!fromHistory && history.state?.aishotSet) history.back();
+}
+$('setbtn').onclick = () => showSettings(true);
+$('setback').onclick = () => showSettings(false);
+addEventListener('popstate', () => showSettings(false, true)); // Android back button closes settings
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && setOpen && $('menu').style.display !== 'none') showSettings(false); });
+($('name') as HTMLInputElement).addEventListener('change', (e) => localStorage.setItem('aishot.name', (e.target as HTMLInputElement).value.trim()));
 /** online server: ?server=..., the menu field, the last one used, or the page's own server */
 function serverUrl(): string | null {
   const q = new URLSearchParams(location.search).get('server');
@@ -848,7 +862,7 @@ $('rangebtn').onclick = () => start('range');
 document.addEventListener('pointerdown', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b) { initAudio(); sfxUi('click'); } }, true);
 document.addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest?.('button'); if (b && (e as PointerEvent).pointerType === 'mouse') sfxUi('hover'); });
 // came back from the pause menu's "shooting range" button: highlight it (audio and mouse lock need a click to start)
-if (sessionStorage.getItem('aishot.next') === 'range') { sessionStorage.removeItem('aishot.next'); $('rangebtn').classList.add('pulse'); }
+if (sessionStorage.getItem('aishot.next') === 'range') { sessionStorage.removeItem('aishot.next'); showSettings(true); $('rangebtn').classList.add('pulse'); }
 if (window.AI_SHOT_ONLINE || window.AI_SHOT_WS) {
   void 0;
 }
