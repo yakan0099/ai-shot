@@ -92,7 +92,8 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const r = new Renderer(canvas, input.isTouch);
   // drop-in scene: plays inside the respawn wait toward the landing spot the server picked; never delays the spawn
   const dep = new Deploy(r.scene, r.renderer, r.camera);
-  dep.onCue = (c) => sfxDeploy(c);
+  let landed = false; // the hero landing already played its impact (sound + dust) before the spawn
+  dep.onCue = (c) => { if (c === 'impact') { landed = true; sfxDeploy('land'); const s = dep.spot; r.landDust(s.x, s.y, s.z); r.landDust(s.x, s.y, s.z); } else sfxDeploy(c); };
   const stopDeploy = () => { dep.stop(); document.body.classList.remove('deploying'); };
   let cineKey = '';
   // ---- respawn choice (3s after a loss): robot (uses a spare, 10s drop-in) or drone (4s launch) ----
@@ -458,7 +459,8 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     input.yaw = yaw; input.pitch = 0; prefSent = false;
     if (dep.active) { // touchdown: control is back this very frame
       stopDeploy();
-      if (net.pred.drone) sfxDroneLaunch(); else { sfxDeploy('land'); r.landDust(net.pred.x, net.pred.y, net.pred.z); }
+      if (net.pred.drone) sfxDroneLaunch(); else if (!landed) { sfxDeploy('land'); r.landDust(net.pred.x, net.pred.y, net.pred.z); }
+      landed = false;
     } else if (started) { if (net.pred.drone) sfxDroneLaunch(); else sfxRespawn(); }
     started = true;
   };
@@ -652,7 +654,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
           const drone = sf!.asDrone, s = spot(drone), prov = SP[2];
           const lead = drone ? DEPLOY_DRONE_TICKS : DEPLOY_TICKS;
           dep.start(s ? s[0] : prov[0], s ? s[1] : drone ? DRONE_SPAWN_Y : 0, s ? s[2] : prov[2], net.myTeam === 0 ? -Math.PI / 2 : Math.PI / 2, drone, (lead - sf!.respawn) * TICK_MS / 1000, !!s);
-          endDeath(); document.body.classList.add('deploying'); cineKey = '';
+          endDeath(); document.body.classList.add('deploying'); cineKey = ''; landed = false;
         } else if (dep.active && !want) stopDeploy();
         if (dep.active) { const s = spot(sf!.asDrone); if (s) dep.setSpot(s[0], s[1], s[2]); }
       }
@@ -792,7 +794,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
           if (myPick !== null && myPick !== s.asDrone && s.canRobot) { /* waiting for the server to confirm */ } else myPick = null;
           const pickDrone = myPick ?? s.asDrone;
           $('chrobot').className = `opt${!pickDrone ? ' on' : ''}${s.canRobot ? '' : ' off'}`; $('chdrone').className = `opt${pickDrone ? ' on' : ''}`;
-          $('chrobotsub').textContent = s.canRobot ? `예비 기체 ${me?.lives ?? 0}대 · 강하 10초` : '예비 기체 없음';
+          $('chrobotsub').textContent = s.canRobot ? `예비 기체 ${me?.lives ?? 0}대 · 강하 ${DEPLOY_TICKS / 60}초` : '예비 기체 없음';
           ($('chbar') as HTMLElement).style.width = `${(100 * s.choice / CHOICE_TICKS).toFixed(1)}%`;
         } else myPick = null;
       }

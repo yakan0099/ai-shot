@@ -31,8 +31,8 @@ export const FOAM_DECAY_DELAY = 240;
 export const FOAM_DECAY_EVERY = 60;
 /** after a loss: 3s to choose how to come back (robot, if a spare is left, or drone) */
 export const CHOICE_TICKS = 180;
-/** drop-in after the choice: assembled in the carrier bay, drops through the hatch, lands (user: 10s) */
-export const DEPLOY_TICKS = 600;
+/** drop-in after the choice: assembled in the carrier bay, drops through the hatch, hero landing (user: 10s, then 8s) */
+export const DEPLOY_TICKS = 480;
 /** drone launch after the choice: shorter, the quick way back */
 export const DEPLOY_DRONE_TICKS = 240;
 /** the landing spot is picked this long before touchdown (late enough to dodge enemies, early enough for the hatch shot) */
