@@ -1,6 +1,6 @@
-// Drop-in deployment (own design). Robot, 10s: the carrier flies over the arena, the bay powers up, the robot is
+// Drop-in deployment (own design). Robot, 5s: the carrier flies over the arena, the bay powers up, the robot is
 // assembled module by module (crane and wall arms deliver each part, sparks at every joint), a system check, a
-// countdown, the hatch opens and it falls onto its landing spot. Drone, 4s: unfolds on a sled, slides over the
+// countdown, the hatch opens and it falls onto its landing spot, the camera entering its eyes before touchdown. Drone, 4s: unfolds on a sled, slides over the
 // hatch, drops and dives to the launch point. Purely visual: the server owns the timing (DEPLOY_TICKS) and picks
 // the landing spot DEPLOY_PICK_TICKS before touchdown; the last frame is exactly the first-person view at the
 // spawn and control returns the moment the server spawns the player. Built once, hidden when idle, and made only
@@ -17,12 +17,13 @@ export interface DeployPose { x: number; y: number; z: number; yaw: number; pitc
 export interface DeployHud { cap: string; sub: string; lines: string[]; count: string; }
 
 const HULL = 0x56606b, HULL2 = 0x6c7681, RIB = 0x30363e, STRIPE = 0x1f5fcf, HAZ_Y = 0xe0b020, HAZ_K = 0x15171a;
-/** robot timeline (s), fitted to the server's drop-in length: the tail (countdown, fall, hero landing) keeps its
- *  timing and the assembly takes whatever is left */
+/** robot timeline (s), fitted to the server's drop-in length: the tail (countdown, fall, first-person touchdown)
+ *  keeps its timing and the assembly takes whatever is left */
 function robotTimeline(dur: number) {
-  const land = dur - 1.2, drop = land - 1.2, hatch = drop - 0.35, ready = drop - 0.75, check = ready - 0.6;
-  const inside = Math.min(1.4, dur * 0.125), assemble = inside + Math.min(0.8, dur * 0.0625);
-  return { dur, inside, assemble, pscale: (check - 0.2 - assemble) / 3.7, check, ready, hatch, drop, chase: drop + 0.6, land, hold: land + 0.5, rise: land + 0.85, cut: dur - 0.06, H: 55 };
+  const land = dur - 0.12, drop = land - 1.0, hatch = drop - 0.35, ready = drop - 0.75, check = ready - 0.45;
+  const inside = Math.min(1.4, dur * 0.1), assemble = inside + Math.min(0.8, dur * 0.06);
+  // eye: the camera swoops into the robot's head during the last part of the fall, so it lands already looking ahead
+  return { dur, inside, assemble, pscale: (check - 0.2 - assemble) / 3.7, check, ready, hatch, drop, chase: drop + 0.45, eye0: land - 0.5, eye1: land - 0.12, land, H: 55 };
 }
 export const ROBOT_T = robotTimeline(DEPLOY_TICKS * TICK_MS / 1000);
 /** drone timeline (s) */
@@ -346,9 +347,7 @@ export class Deploy {
     this.robot.scale.set(1, 1, 1);
     this.robot.rotation.set(fall * 0.22, this.yaw, 0, 'YXZ');
     this.assembled.visible = t < R.drop; this.pose.visible = t >= R.drop;
-    this.heroPose(t < R.land ? 0.25 * ss(R.land - 0.35, R.land, t) // tuck before touchdown
-      : t < R.hold ? Math.min(1.08, 0.25 + (t - R.land) / 0.09 * 0.83) - Math.max(0, Math.min(0.08, (t - R.land - 0.09) * 0.7)) // slam, small overshoot, settle
-        : 1 - ss(R.hold, R.rise, t), t >= R.land && t < R.hold + (R.rise - R.hold) * 0.5); // rise; arms back halfway up
+    this.heroPose(0.25 * ss(R.land - 0.35, R.land, t), false); // tuck before touchdown
     if (t >= R.land) this.robot.position.y = this.sy - this.hipDrop;
     const burn = t > R.land - 0.18 && t < R.land + 0.02;
     for (const s of this.flare) { s.visible = burn; s.scale.set(0.45 + Math.random() * 0.15, 1.1 + Math.random() * 0.5, 1); }
@@ -379,19 +378,14 @@ export class Deploy {
       const b = this.look(cam[0], cam[1], cam[2], rxp + this.fx * 2, ryp + 0.9 - 4 * (1 - u), rzp + this.fz * 2);
       lk = { yaw: lerpAng(a.yaw, b.yaw, k1), pitch: a.pitch + (b.pitch - a.pitch) * k1 };
     }
-    // 7. hero landing: the camera swings round to the front-right, low, while it lands and holds the pose
-    if (t >= R.land) {
-      const k = ss(R.land, R.land + 0.3, t), push = ss(R.hold, R.cut, t) * 0.5;
-      const hx = this.sx + this.rx * (2.2 - push) + this.fx * (0.6 - push * 0.2), hy = this.sy + 0.7 + push * 0.4, hz = this.sz + this.rz * (2.2 - push) + this.fz * (0.6 - push * 0.2);
-      const hc = this.clampCam(this.sx, this.sy + 0.8, this.sz, hx, hy, hz);
-      cam = [cam[0] + (hc[0] - cam[0]) * k, cam[1] + (hc[1] - cam[1]) * k, cam[2] + (hc[2] - cam[2]) * k];
-      const hl = this.look(cam[0], cam[1], cam[2], this.sx + this.fx * 0.15, this.sy + 0.55 + push * 0.5, this.sz + this.fz * 0.15);
-      lk = { yaw: lerpAng(lk.yaw, hl.yaw, k), pitch: lk.pitch + (hl.pitch - lk.pitch) * k };
-    }
-    // 8. cut to the first-person view at the spawn
-    const k2 = t >= R.cut ? 1 : 0;
-    const f = this.finish(cam[0], cam[1], cam[2], lk, k2, EYE_HEIGHT);
-    this.robot.visible = k2 < 1;
+    // 7. into the robot's eyes for the last metres: touchdown is seen in first person, facing the way it will fight
+    const k2 = ss(R.eye0, R.eye1, t);
+    const dip = t >= R.land ? Math.sin(Math.PI * Math.min(1, (t - R.land) / (R.dur - R.land))) * 0.22 : 0; // impact bob
+    const ex = rxp, ey = (t >= R.land ? this.sy : ryp) + EYE_HEIGHT - dip, ez = rzp;
+    const f = { x: cam[0] + (ex - cam[0]) * k2, y: cam[1] + (ey - cam[1]) * k2, z: cam[2] + (ez - cam[2]) * k2,
+      yaw: lerpAng(lk.yaw, this.yaw, k2), pitch: lk.pitch * (1 - k2) };
+    if (t >= R.dur) { f.x = this.sx; f.y = this.sy + EYE_HEIGHT; f.z = this.sz; }
+    this.robot.visible = k2 < 0.4;
     this.moveStreaks(f.x, f.y, f.z, vy, dt, fall);
     const roll = Math.sin(t * 9) * 0.02 * fall;
     return { ...f, roll: roll * (1 - k2), done: this.t >= R.dur };

@@ -5,8 +5,8 @@ const out = process.argv[2] || '/tmp';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#online'); await p.waitForTimeout(10500);
-for (const [drone, times] of [[false, [0.5, 1.2, 2.2, 3.2, 4.4, 5.1, 5.5, 5.9, 6.5, 6.78, 6.85, 6.95, 7.1, 7.3, 7.5, 7.7, 7.9, 8.0]], [true, [0.4, 1.8, 2.3, 3.9]]]) {
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#online'); await p.waitForTimeout(5700);
+for (const [drone, times] of [[false, [0.3, 0.7, 1.2, 1.8, 2.5, 2.9, 3.3, 3.7, 4.0, 4.3, 4.45, 4.6, 4.75, 4.85, 4.92, 5.0]], [true, [0.4, 1.8, 2.3, 3.9]]]) {
   for (const T of times) {
     const url = await p.evaluate(([T, drone]) => {
       const { dep, r } = window.__aishot;

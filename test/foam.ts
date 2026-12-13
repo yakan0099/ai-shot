@@ -139,7 +139,7 @@ const X0 = -26, Z0 = -16; // open ground on the map
   console.log('15 min:', JSON.stringify(c), ws.join(' | '), 'avg tick', (ms / 54000).toFixed(3), 'ms');
   ok(c.droneSeen > 0 && c.ram > 0, 'bots fly drones and ram'); ok(c.nade > 0 && c.nadeHit > 0, 'bots throw grenades that land'); ok(c.droneKill > 0, 'drones get shot down'); ok(c.wins > 0, 'rounds still end');
 }
-// 12. respawn: 3s robot/drone choice, then the drop-in (10s robot / 4s drone); landing spot announced DEPLOY_PICK_TICKS before touchdown
+// 12. respawn: 3s robot/drone choice, then the drop-in (5s robot / 4s drone); landing spot announced DEPLOY_PICK_TICKS before touchdown
 { const g = new Game(); g.fillBots(); let last: any = null;
   const id = g.addPlayer('me', false, (b) => { const m = decodeS2C(b); if (m && m.t === 11) last = m.snap.self; }, 0);
   const P = g.players.get(id)!;
