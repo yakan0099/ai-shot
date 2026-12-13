@@ -13,6 +13,7 @@ import { Deploy } from './deploy';
 import { TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
+import { orientButton, applySavedOrientation } from './orient';
 import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -191,7 +192,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     $('rgo').onclick = () => { sessionStorage.removeItem('aishot.next'); location.reload(); };
     rangeStats();
   }
-  if (input.isTouch && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (input.isTouch && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().then(applySavedOrientation, () => {});
 
   const nameOf = (id: number) => id === net.id ? '나' : (net.roster.get(id)?.name ?? `#${id}`);
   const feed = $('feed');
@@ -820,6 +821,9 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
 // ---------- menu ----------
 ($('name') as HTMLInputElement).value = localStorage.getItem('aishot.name') ?? '';
 buildSettingsUI($('msens'), matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
+// portrait/landscape switch for phones and tablets (menu corner, pause menu, and next to ⚙ in game)
+if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) document.body.classList.add('tdev');
+for (const id of ['orientm', 'orientp', 'orienth']) orientButton($(id));
 // main screen has two choices: 전쟁 시작 (#play) and 설정; everything else lives in the settings view
 let setOpen = false;
 function showSettings(on: boolean, fromHistory = false) {
