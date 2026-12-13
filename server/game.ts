@@ -420,7 +420,9 @@ export class Game {
   private sendSnapshots() {
     const players: PlayerSnap[] = [];
     for (const p of this.players.values()) {
-      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, drone: !!p.state.drone && !p.state.build, build: p.state.build });
+      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, drone: !!p.state.drone && !p.state.build, build: p.state.build,
+        // a robot dropping in (spot already picked): everyone sees it fall onto that spot; it can't be hit or act before it lands
+        inc: !p.alive && !this.range && p.choice === 0 && !p.asDrone && p.next > 0 ? p.respawn : 0, spot: p.next });
     }
     const events = this.pendingEvents.splice(0, 60);
     const nades: NadeSnap[] = this.nades.map(g => ({ id: g.id, owner: g.owner, ...g.st }));

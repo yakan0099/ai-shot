@@ -86,7 +86,7 @@ export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
 }
 
 export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; drone: number; nades: number; nadeCd: number; build: number; alive: boolean; respawn: number; /** pre-picked landing spot while waiting to respawn: TEAM_SPAWNS[team] index + 1 (0 = not yet) */ spawn: number; /** ticks left to choose robot/drone (0 = chosen) */ choice: number; /** coming back as a drone (chosen, or no spare left) */ asDrone: boolean; /** a robot can be chosen (spare left) */ canRobot: boolean; }
-export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; lives: number; out: boolean; drone: boolean; /** ticks of robot assembly left (0 = not building) */ build: number; }
+export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; lives: number; out: boolean; drone: boolean; /** ticks of robot assembly left (0 = not building) */ build: number; /** dead robot dropping in: ticks until it lands (0 = none) */ inc?: number; /** its landing spot: TEAM_SPAWNS[team] index + 1 */ spot?: number; }
 export interface GameEvent { type: number; a: number; b: number; c: number; }
 export interface Scrap { id: number; x: number; y: number; z: number; }
 /** a grenade in flight: clients run the same simulation from the state they first see */
@@ -105,6 +105,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   for (const p of s.players) {
     w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.foam).u8(p.ft)
       .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0) | (p.team ? 4 : 0) | (p.out ? 8 : 0) | (p.drone ? 16 : 0)).u16(p.kills).u16(p.deaths).u16(p.lives).u8(p.build);
+    const inc = p.inc ? Math.min(255, p.inc) : 0; w.u8(inc); if (inc) w.u8(p.spot ?? 0);
   }
   // scrap piles: only when the list changed (plus a periodic refresh), 7 bytes each
   if (s.scraps) { w.u8(1).u8(s.scraps.length); for (const c of s.scraps) w.u8(c.id).i16(Math.round(c.x * 50)).i16(Math.round(c.y * 50)).i16(Math.round(c.z * 50)); }
@@ -145,8 +146,8 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
     const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), drone: fl & 4 ? 1 : 0, nades, nadeCd, build, fireCd, ammo, reload, foam, hard, frozen, foamT, respawn, spawn, choice, asDrone: !!(fl & 8), canRobot: !!(fl & 16) };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
-      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u16(), pbuild = r.u8();
-      players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, foam, ft, alive: !!(f & 1), fired: !!(f & 2), kills, deaths, lives, out: !!(f & 8), drone: !!(f & 16), build: pbuild });
+      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u16(), pbuild = r.u8(), inc = r.u8(), spot = inc ? r.u8() : 0;
+      players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, foam, ft, alive: !!(f & 1), fired: !!(f & 2), kills, deaths, lives, out: !!(f & 8), drone: !!(f & 16), build: pbuild, inc, spot });
     }
     let scraps: Scrap[] | undefined;
     if (r.u8()) { scraps = []; const nc = r.u8(); for (let k = 0; k < nc; k++) scraps.push({ id: r.u8(), x: r.i16() / 50, y: r.i16() / 50, z: r.i16() / 50 }); }

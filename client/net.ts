@@ -1,5 +1,5 @@
-import { mapId, useMap } from '../shared/map';
-import { NADE_FUSE, TICK_MS } from '../shared/constants';
+import { mapId, TEAM_SPAWNS, useMap } from '../shared/map';
+import { DROP_FALL_TICKS, DROP_HEIGHT, NADE_FUSE, TICK_MS } from '../shared/constants';
 import { copyInto, copyState, Input, NadeState, newState, PState, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
   EV_KILL, decodeS2C, encodeChoice, encodeHello, encodeInputs, encodePing, GameEvent, PlayerSnap, quantizeInput, RosterEntry, S_PONG, S_ROSTER, S_SNAP, S_WELCOME, SelfSnap, Snapshot,
@@ -11,7 +11,10 @@ export interface Transport {
   close(): void;
 }
 
-export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; build: number; }
+export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; build: number; /** dead robot in its drop-in fall (x/y/z = where it is in the air): 0..1 progress, 0 = not falling */ fall?: number; }
+
+/** drop-in fall height curve (0..1 of the drop): accelerates, then a short retro brake before touchdown (same as the own-view drop-in) */
+export function fallCurve(u: number) { return u < 0.85 ? 0.95 * (u / 0.85) ** 2 : 0.95 + 0.05 * (1 - (1 - (u - 0.85) / 0.15) ** 2); }
 
 function lerpAngle(a: number, b: number, f: number) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * f; }
 
@@ -221,9 +224,18 @@ export class ClientNet {
       const teleport = pa.alive !== pb.alive || pa.drone !== pb.drone || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 3;
       const ff = teleport ? 0 : f; // must match server rewind rules (server/game.ts rewound())
       const src = pa;
+      if (!pa.alive && pa.inc && pa.spot) { // dropping in: falls onto its spot, landing on the tick it spawns there
+        const rem = a.tick + pa.inc - rt, sp = TEAM_SPAWNS[pa.team]?.[pa.spot - 1];
+        if (sp && rem > 0 && rem <= DROP_FALL_TICKS) {
+          const u = 1 - rem / DROP_FALL_TICKS;
+          out.push({ team: pa.team, id: pa.id, x: sp[0], y: sp[1] + DROP_HEIGHT * (1 - fallCurve(u)), z: sp[2], yaw: pa.team === 0 ? -Math.PI / 2 : Math.PI / 2, pitch: 0,
+            alive: false, foam: 0, ft: 0, drone: false, build: 0, fall: Math.max(0.001, u) });
+          continue;
+        }
+      }
       out.push({
         team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
-        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft, drone: src.drone, build: src.build,
+        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft, drone: src.drone, build: src.build, fall: 0,
       });
     }
     // remote fire effects when the render clock passes a snapshot with fired flag
