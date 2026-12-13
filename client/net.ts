@@ -1,5 +1,5 @@
-import { TICK_MS } from '../shared/constants';
-import { copyInto, copyState, Input, newState, PState, stepPlayer } from '../shared/physics';
+import { NADE_FUSE, TICK_MS } from '../shared/constants';
+import { copyInto, copyState, Input, NadeState, newState, PState, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
   EV_KILL, decodeS2C, encodeHello, encodeInputs, encodePing, GameEvent, PlayerSnap, quantizeInput, RosterEntry, S_PONG, S_ROSTER, S_SNAP, S_WELCOME, SelfSnap, Snapshot,
 } from '../shared/protocol';
@@ -10,7 +10,7 @@ export interface Transport {
   close(): void;
 }
 
-export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; }
+export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; }
 
 function lerpAngle(a: number, b: number, f: number) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * f; }
 
@@ -37,7 +37,12 @@ export class ClientNet {
   // ping
   rtt = 0; rttJitter = 0; private lastPing = -1e9;
   roster = new Map<number, RosterEntry>();
-  scores = new Map<number, { kills: number; deaths: number; lives: number; out: boolean; team: number; alive: boolean }>();
+  scores = new Map<number, { kills: number; deaths: number; lives: number; out: boolean; team: number; alive: boolean; drone: boolean }>();
+  /** foam grenades in flight (mine predicted from the throw, others' started from the first snapshot that shows them) */
+  nades: { id: number; owner: number; mine: boolean; st: NadeState }[] = [];
+  private nadeSeen = new Set<number>();
+  onNadeBurst: ((x: number, y: number, z: number, mine: boolean) => void) | null = null;
+  onThrow: (() => void) | null = null;
   /** wrecks on the ground (server list, refreshed when it changes) */
   scraps: import('../shared/protocol').Scrap[] = [];
   latestPlayers: PlayerSnap[] = [];
@@ -103,7 +108,10 @@ export class ClientNet {
     }
     this.score = s.score; this.winner = s.winner; this.roundTimer = s.roundTimer;
     const meP = s.players.find(p => p.id === this.id); if (meP) this.myTeam = meP.team;
-    for (const p of s.players) this.scores.set(p.id, { kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, team: p.team, alive: p.alive });
+    for (const p of s.players) this.scores.set(p.id, { kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, team: p.team, alive: p.alive, drone: p.drone });
+    { const ids = new Set<number>();
+      for (const n of s.nades) { ids.add(n.id); if (n.owner === this.id || this.nadeSeen.has(n.id)) continue; this.nadeSeen.add(n.id); this.nades.push({ id: n.id, owner: n.owner, mine: false, st: { x: n.x, y: n.y, z: n.z, vx: n.vx, vy: n.vy, vz: n.vz, t: n.t } }); }
+      for (const id of this.nadeSeen) if (!ids.has(id)) this.nadeSeen.delete(id); }
     if (s.scraps) this.scraps = s.scraps;
     for (const e of s.events) this.onEvent?.(e);
 
@@ -117,6 +125,7 @@ export class ClientNet {
     st.x = s.self.x; st.y = s.self.y; st.z = s.self.z; st.vx = s.self.vx; st.vy = s.self.vy; st.vz = s.self.vz;
     st.onGround = s.self.onGround; st.fireCd = s.self.fireCd; st.ammo = s.self.ammo; st.reload = s.self.reload;
     st.foam = s.self.foam; st.hard = s.self.hard; st.frozen = s.self.frozen; st.foamT = s.self.foamT;
+    st.drone = s.self.drone; st.nades = s.self.nades; st.nadeCd = s.self.nadeCd;
     if (s.self.alive) for (const i of this.pending) stepPlayer(st, i);
     const respawned = s.self.alive && !this.wasAlive;
     const ex = old.x - st.x, ey = old.y - st.y, ez = old.z - st.z;
@@ -124,7 +133,7 @@ export class ClientNet {
     this.stats.lastCorrection = err;
     void respawned;
     if (err > 1e-4) {
-      const teleport = err > 2.5 || !s.self.alive || !this.wasAlive;
+      const teleport = err > 2.5 || !s.self.alive || !this.wasAlive || old.drone !== st.drone;
       if (!teleport) this.onCorrection?.({ err, ack: s.ack, tick: s.tick, pending: this.pending.length, old, self: s.self, now: this.now(), atAck: this.predHist.get(s.ack), prevAck: this.predHist.get(s.ack - 1) });
       if (!teleport) { this.stats.corrections++; this.stats.correctionSum += err; this.stats.maxCorrection = Math.max(this.stats.maxCorrection, err); }
       if (teleport) { // teleport / respawn: snap
@@ -146,7 +155,10 @@ export class ClientNet {
     const inp = quantizeInput({ seq: ++this.seq, buttons, yaw, pitch, viewTick: this.renderTick });
     copyInto(this.prev, this.pred);
     let fired = false;
+    const nb = this.pred.nades;
     if (this.self?.alive !== false) fired = stepPlayer(this.pred, inp);
+    if (this.pred.nades < nb) { this.nades.push({ id: -1, owner: this.id, mine: true, st: throwNade(this.pred, inp.yaw, inp.pitch, NADE_FUSE) }); this.onThrow?.(); }
+    for (let k = this.nades.length - 1; k >= 0; k--) { const n = this.nades[k]; if (stepNade(n.st)) { this.nades.splice(k, 1); this.onNadeBurst?.(n.st.x, n.st.y, n.st.z, n.mine); } }
     this.pending.push(inp);
     if (this.onCorrection) { this.predHist.set(inp.seq, { ...copyState(this.pred), stepped: this.self?.alive !== false, btn: inp.buttons }); if (this.predHist.size > 300) this.predHist.delete(this.predHist.keys().next().value!); }
     if (this.pending.length > 120) this.pending.shift();
@@ -200,12 +212,12 @@ export class ClientNet {
     for (const pa of a.players) {
       if (pa.id === this.id) continue;
       const pb = bm.get(pa.id) ?? pa;
-      const teleport = pa.alive !== pb.alive || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 3;
+      const teleport = pa.alive !== pb.alive || pa.drone !== pb.drone || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 3;
       const ff = teleport ? 0 : f; // must match server rewind rules (server/game.ts rewound())
       const src = pa;
       out.push({
         team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
-        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft,
+        yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft, drone: src.drone,
       });
     }
     // remote fire effects when the render clock passes a snapshot with fired flag

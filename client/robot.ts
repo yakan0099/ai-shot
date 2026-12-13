@@ -319,3 +319,20 @@ export function teamBadge(mate: boolean) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
   s.scale.set(0.9, 0.45, 1); s.center.set(0.5, 0); return s;
 }
+
+/** kamikaze drone (own design): low quad frame in the team colour, foam payload pod underneath, glowing nose eye */
+export function droneGeo(mate: number) {
+  const col = (g: THREE.BufferGeometry, c: number) => { const cc = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  const parts: THREE.BufferGeometry[] = [];
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); g.translate(x, y, z); parts.push(col(g, c)); };
+  box(0.36, 0.12, 0.46, 0, 0.22, 0, 0x2a2f36);                 // fuselage
+  box(0.3, 0.03, 0.36, 0, 0.295, 0, TEAM_PAINT[mate]);          // painted top plate
+  for (const s of [-1, 1]) for (const t of [-1, 1]) { box(0.05, 0.04, 0.5, s * 0.17, 0.25, t * 0.17, 0x3a4048, s * t * Math.PI / 4); box(0.07, 0.07, 0.07, s * 0.34, 0.27, t * 0.34, 0x1c2026); }
+  { const g = new THREE.SphereGeometry(0.12, 12, 8); g.scale(1, 0.75, 1.2); g.translate(0, 0.11, 0.02); parts.push(col(g, 0xffd21f)); } // foam payload
+  const body = mergeGeometries(parts)!;
+  const eye = new THREE.BoxGeometry(0.16, 0.04, 0.02); eye.translate(0, 0.23, -0.235);
+  const strip = new THREE.BoxGeometry(0.32, 0.02, 0.02); strip.translate(0, 0.3, 0.19);
+  const glow = col(mergeGeometries([eye, strip])!, TEAM[mate]);
+  const rotor = new THREE.CylinderGeometry(0.15, 0.15, 0.008, 14); rotor.translate(0, 0.31, 0);
+  return { body, glow, rotor };
+}

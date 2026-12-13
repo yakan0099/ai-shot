@@ -5,7 +5,8 @@ import { MAP_BOXES } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 import { concreteTex, crateTex, flashTex, groundTex, metalTex, radialTex } from './textures';
-import { FoamFx, FoamView, glowMat, newFoamView, RECYCLE, robotGeo, scrapGeo, teamBadge, vmFoam } from './robot';
+import { droneGeo, FoamFx, FoamView, glowMat, newFoamView, RECYCLE, robotGeo, scrapGeo, teamBadge, vmFoam } from './robot';
+import { NADE_R } from '../shared/constants';
 import { FOAM_MAX } from '../shared/constants';
 import { PF_FROZEN, PF_HARD, Scrap } from '../shared/protocol';
 
@@ -14,7 +15,7 @@ const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
 interface Tracer { line: THREE.Mesh; life: number; max: number; }
-interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; }
+interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; }
 
 /** Box with UVs scaled to world size so textures keep a constant density. */
 function worldBox(w: number, h: number, d: number, density = 0.5) {
@@ -295,13 +296,61 @@ export class Renderer {
     const badge = teamBadge(mate); badge.position.y = 2.25; badge.visible = false; g.add(badge);
     const ring = new THREE.Mesh(this.ringGeo, mate ? this.ringMat[1] : this.ringMat[0]); ring.position.y = 0.04; ring.visible = false; g.add(ring);
     this.scene.add(g);
-    return { badge, ring, mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
+    return { dg: null, rotors: [], dpod: null, tilt: 0, roll: 0, badge, ring, mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
   }
 
   /** own robot blows up (my death): same explosion others see */
   explodeAt(x: number, y: number, z: number) {
     const floor = y + 0.1 - raycastMap([x, y + 0.1, z], [0, -1, 0], 6);
     this.foamFx.explode(new THREE.Vector3(x, y, z), floor);
+  }
+
+  private droneGeos: ReturnType<typeof droneGeo>[] = [];
+  private podGeo = new THREE.IcosahedronGeometry(0.28, 1);
+  private podMat = new THREE.MeshLambertMaterial({ color: 0xffd21f, emissive: 0x6a5200 });
+  private buildDrone(v: PView, mate: boolean) {
+    const k = mate ? 1 : 0; const geo = this.droneGeos[k] ??= droneGeo(k);
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(geo.body, v.mat)); g.add(new THREE.Mesh(geo.glow, glowMat));
+    for (const [x, z] of [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]) { const r = new THREE.Mesh(geo.rotor, this.rotorMat); r.position.set(x, 0, z); g.add(r); v.rotors.push(r); }
+    const pod = new THREE.Mesh(this.podGeo, this.podMat); pod.position.y = 0.2; pod.visible = false; g.add(pod); v.dpod = pod; // foam that downed it
+    this.scene.add(g); v.dg = g;
+  }
+  private rotorMat = new THREE.MeshBasicMaterial({ color: 0xcfd8e3, transparent: true, opacity: 0.35, depthWrite: false });
+  // ---- foam grenades ----
+  private nadePool: THREE.Mesh[] = [];
+  private nadeGeo = new THREE.SphereGeometry(0.11, 12, 8);
+  private nadeMat = new THREE.MeshLambertMaterial({ color: 0xffd21f, emissive: 0x806000 });
+  private nadeLight = new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false });
+  /** grenades in flight (a yellow canister with a blinking light) */
+  setNades(list: { st: { x: number; y: number; z: number; t: number } }[]) {
+    while (this.nadePool.length < list.length) {
+      const m = new THREE.Mesh(this.nadeGeo, this.nadeMat); const l = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), this.nadeLight); l.position.y = 0.1; m.add(l);
+      this.scene.add(m); this.nadePool.push(m);
+    }
+    this.nadePool.forEach((m, i) => {
+      const n = list[i]; m.visible = !!n; if (!n) return;
+      m.position.set(n.st.x, n.st.y, n.st.z); m.rotation.x += 0.3; m.rotation.z += 0.2;
+      m.children[0].visible = n.st.t < 24 ? (n.st.t >> 2) % 2 === 0 : (n.st.t >> 3) % 2 === 0; // blinks faster just before it bursts
+    });
+  }
+  private bursts: { m: THREE.Mesh; life: number }[] = [];
+  private burstGeo = (() => { const g = new THREE.SphereGeometry(1, 20, 14); return g; })();
+  /** grenade burst: a yellow foam bubble swells to the burst radius and pops, plus foam splats */
+  nadeBurst(x: number, y: number, z: number) {
+    let b = this.bursts.find(q => q.life <= 0);
+    if (!b) { const m = new THREE.Mesh(this.burstGeo, new THREE.MeshBasicMaterial({ color: 0xffd21f, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false })); this.scene.add(m); b = { m, life: 0 }; this.bursts.push(b); }
+    b.life = 650; b.m.position.set(x, y, z); b.m.visible = true; b.m.scale.setScalar(0.3);
+    for (let i = 0; i < 10; i++) { const a = i * 0.628, r = 1 + Math.random() * (NADE_R - 1.5); this.puff({ x: x + Math.cos(a) * r, y: y + 0.3 + Math.random() * 0.8, z: z + Math.sin(a) * r }, 0xffd21f, 0.9 + Math.random() * 0.6); }
+    this.puff({ x, y: y + 0.4, z }, 0xfff3b0, 2.2);
+  }
+  private updateBursts(frameMs: number) {
+    for (const b of this.bursts) {
+      if (b.life <= 0) continue; b.life -= frameMs;
+      const k = 1 - Math.max(0, b.life) / 650, e = 1 - Math.pow(1 - Math.min(1, k * 3), 3);
+      b.m.scale.setScalar(0.3 + (NADE_R - 0.3) * e); (b.m.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.pow(1 - k, 1.5);
+      if (b.life <= 0) b.m.visible = false;
+    }
   }
 
   private seen = new Set<number>();
@@ -316,7 +365,7 @@ export class Renderer {
       seen.add(p.id);
       let v = this.players.get(p.id);
       const mate = p.team === myTeam;
-      if (v && (v.team !== p.team || (v.g.userData.mate ?? false) !== mate)) { this.scene.remove(v.g); this.players.delete(p.id); v = undefined; }
+      if (v && (v.team !== p.team || (v.g.userData.mate ?? false) !== mate)) { this.scene.remove(v.g); if (v.dg) this.scene.remove(v.dg); this.players.delete(p.id); v = undefined; }
       if (!v) { v = this.buildPlayer(p.team, mate, p.id); v.g.userData.mate = mate; v.lx = p.x; v.lz = p.z; v.alive = p.alive; this.players.set(p.id, v); }
       const moved = Math.hypot(p.x - v.lx, p.z - v.lz); v.lx = p.x; v.lz = p.z;
       const frozen = (p.foam & PF_FROZEN) !== 0;
@@ -331,8 +380,22 @@ export class Renderer {
       if (p.alive && v.alive && v.foam.frozenPrev && !frozen) { this.foamFx.shatter(new THREE.Vector3(p.x, p.y, p.z), v.floor); v.foam.frozenPrev = false; }
       if (!v.alive && p.alive) { v.foam = newFoamView(p.id); } // respawned: clean robot
       v.alive = p.alive;
+      if (p.drone && !v.dg) this.buildDrone(v, mate);
+      if (v.dg) v.dg.visible = p.alive && p.drone;
       if (!p.alive) {
         v.deathT += frameMs; v.g.visible = false;
+      } else if (p.drone && v.dg) { // kamikaze drone: banks into its motion, rotors spin; shot down = foam-wrapped, tumbling
+        v.g.visible = false; v.badge.visible = v.ring.visible = false;
+        const dg = v.dg; const vx = (p.x - dg.position.x) / Math.max(1, frameMs) * 1000, vz = (p.z - dg.position.z) / Math.max(1, frameMs) * 1000;
+        const c = Math.cos(p.yaw), s = Math.sin(p.yaw), fwd = -(vx * s + vz * c), side = vx * c - vz * s;
+        const kf = Math.min(1, frameMs / 120);
+        v.tilt += (Math.max(-0.45, Math.min(0.45, -fwd * 0.035)) - v.tilt) * kf; v.roll += (Math.max(-0.45, Math.min(0.45, -side * 0.035)) - v.roll) * kf;
+        const down = frozen; if (v.dpod) v.dpod.visible = down;
+        if (down) { v.tilt += frameMs * 0.004; v.roll += frameMs * 0.006; }
+        dg.position.set(p.x, p.y, p.z); dg.rotation.set(v.tilt, p.yaw, v.roll, 'YXZ');
+        const spin = down ? 0.004 : 0.06; for (const r of v.rotors) r.rotation.y += frameMs * spin;
+        if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.7; }
+        continue;
       } else {
         v.flinch = Math.max(0, v.flinch - frameMs / 160);
         const fl = frozen ? 0 : v.flinch;
@@ -345,10 +408,10 @@ export class Renderer {
       if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.7; v.mat.emissive.setHex(0xffe060); }
       if (v.flashT > 0) { v.flashT -= frameMs; if (v.flashT <= 0) v.flash.visible = false; }
     }
-    for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); this.players.delete(id); }
+    for (const [id, v] of this.players) if (!seen.has(id)) { this.scene.remove(v.g); if (v.dg) this.scene.remove(v.dg); this.players.delete(id); }
     for (const p of list) { // soft contact shadow under each player, shrinking while they are in the air
       let b = this.blobs.get(p.id); if (!b) { b = new THREE.Mesh(this.blobGeo, this.blobMat); b.renderOrder = 1; this.scene.add(b); this.blobs.set(p.id, b); }
-      const v = this.players.get(p.id); b.visible = !!v && v.g.visible;
+      const v = this.players.get(p.id); b.visible = !!v && (v.g.visible || !!v.dg?.visible);
       const gy = v ? v.floor : 0;
       const k = Math.max(0.3, 1 - (p.y - gy) * 0.35); b.position.set(p.x, gy + 0.03, p.z); b.scale.setScalar(k);
     }
@@ -569,7 +632,7 @@ export class Renderer {
       for (let a = 0; a < 3; a++) this.sparkPos[i * 3 + a] += this.sparkVel[i * 3 + a] * dt;
     }
     (this.sparkGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    this.updateBlood(dt, frameMs);
+    this.updateBlood(dt, frameMs); this.updateBursts(frameMs);
     this.foamFx.update(frameMs);
     { // own foam on the launcher and sleeves
       const f = this.selfFoam; for (let i = 0; i < FOAM_MAX; i++) f.pops[i] = i < f.stacks || f.set > 0 ? (f.pops[i] < 0 ? 0 : f.pops[i] + frameMs) : -1;

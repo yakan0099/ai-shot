@@ -1,4 +1,4 @@
-import { BTN, EYE_HEIGHT } from '../shared/constants';
+import { BTN, DRONE_EYE, EYE_HEIGHT, NADE_GRAV, NADE_R, NADE_SPEED } from '../shared/constants';
 import { MAP_HALF } from '../shared/map';
 import { breakReady, Input, raycastMap } from '../shared/physics';
 import type { Game, SPlayer } from './game';
@@ -37,14 +37,60 @@ export class BotBrain {
 
   private visible(g: Game, p: SPlayer, o: SPlayer) {
     const e = [p.state.x, p.state.y + EYE_HEIGHT, p.state.z];
-    const dx = o.state.x - e[0], dy = o.state.y + 1.2 - e[1], dz = o.state.z - e[2];
+    const dx = o.state.x - e[0], dy = o.state.y + (o.state.drone ? 0.2 : 1.2) - e[1], dz = o.state.z - e[2];
     const dist = Math.hypot(dx, dy, dz);
     if (dist > 45) return false;
     return raycastMap(e, [dx / dist, dy / dist, dz / dist], dist) >= dist - 0.01;
   }
 
+  /** kamikaze drone: dive onto a wreck nearby (rebuild) or slam into the nearest enemy robot; climb over cover */
+  private thinkDrone(g: Game, p: SPlayer): Input {
+    const s = p.state; let yaw = p.yaw, pitch = p.pitch, buttons = 0;
+    if (s.frozen > 0) return { seq: ++this.seq, buttons: 0, yaw, pitch, viewTick: g.tick - 1 };
+    const e = [s.x, s.y + DRONE_EYE, s.z];
+    let tx = 0, ty = 0, tz = 0, have = false, bd = 1e9;
+    for (const c of g.scraps) { const d = Math.hypot(c.x - s.x, c.z - s.z); if (d < 18 && d < bd) { bd = d; tx = c.x; ty = c.y + 0.2; tz = c.z; have = true; } }
+    if (!have) for (const o of g.players.values()) {
+      if (!o.alive || o.team === p.team || o.state.drone || o.protect > 0 || o.state.hard > 0) continue;
+      const d = Math.hypot(o.state.x - s.x, o.state.y - s.y, o.state.z - s.z) * (o.state.frozen > 0 ? 0.6 : 1);
+      if (d < bd) { bd = d; tx = o.state.x; ty = o.state.y + 1.0; tz = o.state.z; have = true; }
+    }
+    if (have) {
+      const dx = tx - e[0], dy = ty - e[1], dz = tz - e[2], dist = Math.hypot(dx, dy, dz) || 1;
+      const clear = raycastMap(e, [dx / dist, dy / dist, dz / dist], dist) >= dist - 0.3;
+      const wantYaw = Math.atan2(-dx, -dz);
+      // blocked: climb and fly level until the line opens up
+      const wantPitch = clear ? Math.atan2(dy, Math.hypot(dx, dz)) : 0;
+      const turn = 0.09 + 0.06 * this.skill;
+      yaw += Math.max(-turn, Math.min(turn, angDiff(wantYaw, yaw)));
+      pitch += Math.max(-turn, Math.min(turn, wantPitch - pitch));
+      buttons |= BTN.FWD;
+      if (!clear && s.y < 9) buttons |= BTN.JUMP;
+      this.wobble += 0.04; if (clear && dist > 8) buttons |= Math.sin(this.wobble * 2) > 0.3 ? BTN.LEFT : Math.sin(this.wobble * 2) < -0.3 ? BTN.RIGHT : 0; // weave on the way in
+    } else { pitch *= 0.9; if (s.y < 4) buttons |= BTN.JUMP; }
+    const moved = Math.hypot(s.x - this.lastX, s.z - this.lastZ); this.lastX = s.x; this.lastZ = s.z;
+    if (moved < 0.02 && (buttons & BTN.FWD)) { if (++this.stuckT > 15) buttons |= BTN.JUMP; } else this.stuckT = 0;
+    if (yaw > Math.PI) yaw -= 2 * Math.PI; if (yaw < -Math.PI) yaw += 2 * Math.PI;
+    return { seq: ++this.seq, buttons, yaw, pitch, viewTick: g.tick - 1 };
+  }
+
+  /** lob a foam grenade at a target in range (pitch for the ballistic arc); true when this tick throws */
+  nadeT = 120 + Math.floor(Math.random() * 240);
+  private lob(g: Game, p: SPlayer, t: SPlayer): { yaw: number; pitch: number } | null {
+    if (p.state.nades <= 0 || p.state.nadeCd > 0 || --this.nadeT > 0) return null;
+    const s = p.state, dx = t.state.x - s.x, dz = t.state.z - s.z, d = Math.hypot(dx, dz);
+    if (d < NADE_R + 2 || d > 16) return null;
+    // a cluster or a set robot is worth a grenade; otherwise sometimes
+    let near = 0; for (const o of g.players.values()) if (o.alive && o.team === t.team && Math.hypot(o.state.x - t.state.x, o.state.z - t.state.z) < NADE_R) near++;
+    if (near < 2 && t.state.frozen === 0 && Math.random() < 0.6) { this.nadeT = 90; return null; }
+    const k = d * NADE_GRAV / (NADE_SPEED * NADE_SPEED); if (k >= 1) return null;
+    this.nadeT = 300 + Math.floor(Math.random() * 400);
+    return { yaw: Math.atan2(-dx, -dz), pitch: 0.5 * Math.asin(k) - 0.15 };
+  }
+
   think(g: Game, p: SPlayer): Input {
     if (this.dummy) return this.thinkDummy(g, p);
+    if (p.alive && p.state.drone) return this.thinkDrone(g, p);
     let buttons = 0;
     const s = p.state;
     let yaw = p.yaw, pitch = p.pitch;
@@ -63,15 +109,17 @@ export class BotBrain {
     }
     const t = this.target >= 0 ? g.players.get(this.target) : undefined;
     if (t && t.alive) {
-      const dx = t.state.x - s.x, dz = t.state.z - s.z, dy = (t.state.y + 0.95) - (s.y + EYE_HEIGHT);
+      const dx = t.state.x - s.x, dz = t.state.z - s.z, dy = (t.state.y + (t.state.drone ? 0.2 : 0.95)) - (s.y + EYE_HEIGHT);
       this.wobble += 0.05;
-      const err = (1.2 - this.skill) * 0.11;
+      const err = (1.2 - this.skill) * 0.11 * (t.state.drone ? 3 : 1); // a small fast drone is much harder to track
       const wantYaw = Math.atan2(-dx, -dz) + Math.sin(this.wobble * 1.7) * err;
       const wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + Math.cos(this.wobble * 1.3) * err * 0.2;
       const turn = 0.12 * this.skill;
       const dyaw = angDiff(wantYaw, yaw);
       yaw += Math.max(-turn, Math.min(turn, dyaw));
       pitch += Math.max(-turn, Math.min(turn, wantPitch - pitch));
+      const lob = this.reaction > 0 || t.state.hard > 0 || t.state.drone ? null : this.lob(g, p, t);
+      if (lob) { return { seq: ++this.seq, buttons: BTN.NADE, yaw: lob.yaw, pitch: lob.pitch, viewTick: g.tick - 1 }; }
       if (this.reaction > 0) this.reaction--;
       else if (t.state.hard > 0) { /* foam is setting: hold aim, shots would be wasted */ }
       else if (this.pause > 0 && t.state.frozen === 0) this.pause--;

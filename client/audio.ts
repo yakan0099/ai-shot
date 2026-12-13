@@ -214,3 +214,33 @@ export function sfxPickup(dist = 0, pan = 0) {
   for (let i = 0; i < 3; i++) noise(o, t + i * 0.05, 0.04, 0.3 * v, 'bandpass', 2200 + i * 600, 4);
   [660, 880, 1320].forEach((f, i) => tone(o, t + 0.08 + i * 0.07, f, f, 0.16, 0.16 * v, 'triangle'));
 }
+/** grenade throw: pin click + whoosh */
+export function sfxThrow() { if (!ctx) return; const t = ctx.currentTime, o = out(0.1); tone(o, t, 2400, 2200, 0.03, 0.12, 'square'); noise(o, t + 0.05, 0.22, 0.3, 'bandpass', 900, 1.2); }
+/** grenade burst: wet foam blast (a fat whump + hiss), not a fireball */
+export function sfxNadeBurst(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime + Math.min(0.15, dist / 340), o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.12, 1 - dist / 60);
+  tone(o, t, 140, 45, 0.4, 0.9 * v); noise(o, t, 0.5, 0.6 * v, 'lowpass', 900); noise(o, t + 0.05, 0.8, 0.3 * v, 'bandpass', 3200, 0.8); tone(o, t + 0.05, 600, 300, 0.25, 0.12 * v, 'triangle');
+}
+/** drone slams into a robot: impact clang + short blast */
+export function sfxRam(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.15, 1 - dist / 60);
+  tone(o, t, 520, 180, 0.12, 0.5 * v, 'square'); noise(o, t, 0.08, 0.6 * v, 'highpass', 2500); sfxExplode(dist, pan);
+}
+/** drone shot down: rotors wind down */
+export function sfxDroneDown(dist = 0, pan = 0) { if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.15, 1 - dist / 50); tone(o, t, 420, 60, 0.9, 0.25 * v, 'sawtooth'); noise(o, t, 0.15, 0.3 * v, 'bandpass', 1800, 1.5); }
+/** my drone launches */
+export function sfxDroneLaunch() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 180, 520, 0.6, 0.2, 'sawtooth'); noise(o, t, 0.6, 0.15, 'bandpass', 1400, 2); }
+/** continuous rotor buzz: level 0..1 (nearest drone / my own drone), pitch rises with speed */
+let hum: { o1: OscillatorNode; o2: OscillatorNode; g: GainNode; p: StereoPannerNode } | null = null;
+export function droneHum(level: number, pan: number, speed: number) {
+  if (!ctx) return;
+  if (!hum) {
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner(), f = ctx.createBiquadFilter();
+    o1.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 1400; g.gain.value = 0;
+    o1.connect(f); o2.connect(f); f.connect(g).connect(p).connect(sfxBus!); o1.start(); o2.start(); hum = { o1, o2, g, p };
+  }
+  const t = ctx.currentTime;
+  hum.g.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.07, t, 0.08);
+  hum.p.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+  const f = 150 + Math.min(1, speed / 11) * 90; hum.o1.frequency.setTargetAtTime(f, t, 0.1); hum.o2.frequency.setTargetAtTime(f * 1.51, t, 0.1);
+}

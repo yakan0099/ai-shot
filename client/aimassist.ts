@@ -18,7 +18,7 @@ export class AimAssist {
     let best: { id: number; dy: number; dp: number; ang: number } | null = null;
     for (const r of enemies) {
       if (!r.alive) continue;
-      const tx = r.x - ex, ty = r.y + BODY_TOP + HEAD_HALF - ey, tz = r.z - ez;
+      const tx = r.x - ex, ty = r.y + (r.drone ? 0.2 : BODY_TOP + HEAD_HALF) - ey, tz = r.z - ez;
       const dist = Math.hypot(tx, ty, tz); if (dist < 0.5 || dist > 80) continue;
       const wantYaw = Math.atan2(-tx, -tz), wantPitch = Math.atan2(ty, Math.hypot(tx, tz));
       let dy = wantYaw - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));

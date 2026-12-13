@@ -38,7 +38,7 @@ export const TEAM_SIZE = 5;
 export const SCORE_TO_WIN = 30; // team kills
 export const ROUND_END_TICKS = 480; // 8s intermission (kill-cam ~5s + result)
 
-export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32, RELOAD: 64 } as const;
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, FIRE: 32, RELOAD: 64, NADE: 128 } as const;
 export const MAG_SIZE = 30;
 export const RELOAD_TICKS = 96; // 1.6s
 
@@ -51,3 +51,23 @@ export const LIVES = 5;
 /** wrecks dropped where a robot was destroyed; walking over one recovers parts for +1 spare robot */
 export const SCRAP_PICK_R = 1.3;
 export const MAX_SCRAPS = 16;
+
+
+// ---- kamikaze drone (a player with no spare robots left flies one; unlimited respawns) ----
+export const DRONE_SPEED = 11;      // m/s
+export const DRONE_ACCEL = 6;       // fraction of the speed difference closed per second (x DT per tick)
+export const DRONE_HALF_W = 0.35;
+export const DRONE_HEIGHT = 0.4;
+export const DRONE_EYE = 0.2;
+export const DRONE_CEIL = 14;       // flight ceiling (m)
+export const DRONE_RAM_R = 0.8;     // ramming reach from the drone's centre to a robot's hull
+export const DRONE_RESPAWN_TICKS = 120;
+export const DRONE_SPAWN_Y = 3;
+
+// ---- foam grenade: area burst = 5 foam hits (instant hardening) on every enemy in range ----
+export const NADES = 2;             // per robot spawn
+export const NADE_CD = 40;          // ticks between throws
+export const NADE_FUSE = 72;        // 1.2s
+export const NADE_SPEED = 17;
+export const NADE_GRAV = 16;
+export const NADE_R = 4.5;          // burst radius (m)

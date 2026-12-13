@@ -1,7 +1,7 @@
 // Headless rules check for the sticky-foam combat (server + shared physics only).
-import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT } from '../shared/constants';
-import { applyFoamHit, newState, stepPlayer, breakReady } from '../shared/physics';
-import { EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, HIT_HARDEN, decodeS2C } from '../shared/protocol';
+import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE } from '../shared/constants';
+import { applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
+import { EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_DRONE, decodeS2C } from '../shared/protocol';
 import { Game } from '../server/game';
 
 let fails = 0;
@@ -54,5 +54,57 @@ for (const k of [0, 1, 3, 4]) ok(Math.abs(speedAfter(k) - MOVE_SPEED * (1 - 0.1 
   for (let i = 0; i < 60 * 600; i++) g.step();
   console.log('10 min: pickups', picks, 'rounds won', wins, winScores.join(' | '), 'max wrecks', maxScraps, 'max out', outSeen);
   ok(picks > 0, 'bots recover wrecks'); ok(wins > 0, 'rounds end (30 kills or wipe)'); ok(outSeen > 0, 'robots run out of spares');
+}
+const X0 = -26, Z0 = -16; // open ground on the map
+// 8. drone flight / shot down
+{ const s = newState(0, 3, 0); s.drone = 1;
+  run(s, BTN.FWD, 120); ok(Math.abs(Math.hypot(s.vx, s.vy, s.vz) - DRONE_SPEED) < 0.05 && Math.abs(s.y - 3) < 0.01, `drone cruises level at ${Math.hypot(s.vx, s.vz).toFixed(2)} m/s`);
+  const y = s.y; run(s, BTN.JUMP, 60); ok(s.y > y + 4, 'jump climbs');
+  const ammo = s.ammo; run(s, BTN.FIRE | BTN.NADE, 30); ok(s.ammo === ammo && s.nades === NADES, 'drone cannot fire or throw');
+  ok(applyFoamHit(s, false) === 'down' && applyFoamHit(s, true) === 'none', 'one hit downs a drone');
+  run(s, BTN.JUMP | BTN.FWD, 200); ok(s.y === 0 && s.onGround, 'downed drone falls to the ground (no control)'); }
+// 9. grenade: throw, bounce, settle, fuse
+{ const s = newState(); run(s, BTN.NADE, 1); ok(s.nades === NADES - 1 && s.nadeCd > 0, 'G throws one grenade'); run(s, BTN.NADE, 5); ok(s.nades === NADES - 1, 'cooldown between throws');
+  s.x = X0; s.y = 0; s.z = Z0; const n = throwNade(s, -Math.PI / 2, 0.3, NADE_FUSE); let k = 0; while (!stepNade(n)) k++; ok(k === NADE_FUSE - 1 && n.y < 0.6 && n.y > 0 && n.x - X0 > 6, `grenade lands ${(n.x - X0).toFixed(1)}m away and bursts after 1.2s`); }
+// 10. ram + grenade on a live server
+{ const g = new Game(); const evs: any[] = [];
+  const a = g.addPlayer('A', false, (b) => { const m = decodeS2C(b); if (m && m.t === 11) evs.push(...m.snap.events); }, 0);
+  const v = g.addPlayer('V', false, null, 1), w = g.addPlayer('W', false, null, 1);
+  const A = g.players.get(a)!, V = g.players.get(v)!, W = g.players.get(w)!;
+  V.protect = W.protect = 0; V.state = newState(5 + X0, 0, 0 + Z0); W.state = newState(5 + X0, 0, 2.5 + Z0);
+  A.out = true; A.state = newState(0 + X0, 1, 0 + Z0); A.state.drone = 1;
+  for (let i = 1; i < 60; i++) { A.queue.push({ seq: i, buttons: BTN.FWD, yaw: -Math.PI / 2, pitch: 0, viewTick: g.tick }); V.protect = W.protect = 0; g.step(); if (!A.alive) break; }
+  ok(!A.alive && V.state.hard > 0 && evs.some(e => e.type === EV_RAM) && evs.some(e => e.type === EV_HIT && (e.c & HIT_RAM)), 'drone ram: target hardens like a headshot, drone is spent');
+  ok(g.score[0] === 0 && g.scraps.length === 0, 'spent drone leaves no wreck and no score');
+  // grenade burst next to W: full foam
+  for (let i = 0; i < 200; i++) { g.step(); if (A.alive) break; }
+  ok(A.alive && A.state.drone === 1, 'no spare robot: respawns as a drone again');
+  A.out = false; A.state = newState(5 + X0, 0, -3 + Z0); A.state.nades = 2; A.yaw = 0;
+  const q = A.lastSeq; for (let i = 1; i < 6; i++) A.queue.push({ seq: q + i, buttons: i === 1 ? BTN.NADE : 0, yaw: Math.PI, pitch: -0.6, viewTick: g.tick });
+  for (let i = 0; i < 100; i++) { V.protect = W.protect = 0; g.step(); }
+  ok(evs.some(e => e.type === EV_NADE) && evs.some(e => e.type === EV_HIT && (e.c & HIT_NADE) && e.b === w), 'grenade bursts and foams the enemy in range');
+  ok(W.state.hard > 0 || W.state.frozen > 0 || !W.alive, 'grenade = 5 hits (hardening)');
+  // shoot a drone down -> crash -> drone kill (no score)
+  W.alive = true; W.state = newState(5 + X0, 0, 6 + Z0); W.state.foam = 0; W.state.hard = W.state.frozen = 0; W.protect = 0;
+  V.alive = true; V.out = true; V.state = newState(5 + X0, 6, 6 + Z0); V.state.drone = 1; V.state.frozen = 0;
+  const before = g.score[0]; A.state = newState(5 + X0, 0, 0 + Z0); A.state.frozen = A.state.hard = 0;
+  const q2 = A.lastSeq; for (let i = 1; i < 120; i++) A.queue.push({ seq: q2 + i, buttons: i < 3 ? BTN.FIRE : 0, yaw: Math.PI, pitch: Math.atan2(6.2 - 1.6, 6), viewTick: g.tick + i - 1 });
+  for (let i = 0; i < 120; i++) g.step();
+  ok(evs.some(e => e.type === EV_HIT && (e.c & HIT_DOWN) && e.b === v), 'shot drone goes down');
+  ok(evs.some(e => e.type === EV_KILL && (e.c & KILL_DRONE) && e.b === v && e.a === a) && g.score[0] === before, 'downed drone bursts on the ground (credited, no team score)');
+}
+// 11. long match with drones and grenades
+{
+  const g = new Game(); g.fillBots();
+  const c = { ram: 0, rammed: 0, nade: 0, nadeHit: 0, droneKill: 0, rebuild: 0, droneSeen: 0, wins: 0 }; let last = 0; const ws: string[] = [];
+  g.addPlayer('watch', false, (b) => { const m = decodeS2C(b); if (!m || m.t !== 11) return; for (const e of m.snap.events) {
+    if (e.type === EV_RAM) c.ram++; if (e.type === EV_HIT && (e.c & HIT_RAM)) c.rammed++; if (e.type === EV_NADE) c.nade++; if (e.type === EV_HIT && (e.c & HIT_NADE)) c.nadeHit++;
+    if (e.type === EV_KILL && (e.c & KILL_DRONE)) c.droneKill++; if (e.type === EV_PICKUP && e.c) c.rebuild++; }
+    c.droneSeen = Math.max(c.droneSeen, m.snap.players.filter(q => q.drone).length);
+    if (m.snap.winner && !last) { c.wins++; ws.push(m.snap.score.join(':') + ' drones=' + m.snap.players.filter(q => q.out).length); } last = m.snap.winner; }, 0);
+  g.fillBots();
+  const t0 = performance.now(); for (let i = 0; i < 60 * 900; i++) { if (!g.winner) for (const q of g.players.values()) if (q.bot) q.lives = Math.min(q.lives, 1); g.step(); } const ms = performance.now() - t0; // spares capped to 1 so drones show up
+  console.log('15 min:', JSON.stringify(c), ws.join(' | '), 'avg tick', (ms / 54000).toFixed(3), 'ms');
+  ok(c.droneSeen > 0 && c.ram > 0, 'bots fly drones and ram'); ok(c.nade > 0 && c.nadeHit > 0, 'bots throw grenades that land'); ok(c.droneKill > 0, 'drones get shot down'); ok(c.wins > 0, 'rounds still end');
 }
 console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);

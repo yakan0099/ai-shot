@@ -12,9 +12,9 @@ export function interpolateAll(sn: Snapshot[], rt: number): RemoteView[] {
   const bm = new Map(b.players.map(p => [p.id, p]));
   for (const pa of a.players) {
     const pb = bm.get(pa.id) ?? pa;
-    const ff = pa.alive !== pb.alive || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 3 ? 0 : f;
+    const ff = pa.alive !== pb.alive || pa.drone !== pb.drone || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 3 ? 0 : f;
     out.push({ team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
-      yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: pa.alive, foam: pa.foam, ft: pa.ft });
+      yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: pa.alive, foam: pa.foam, ft: pa.ft, drone: pa.drone });
   }
   return out;
 }

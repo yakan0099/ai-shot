@@ -35,5 +35,7 @@ self.onmessage = (ev: MessageEvent) => {
   else if (m.t === 'pause') paused = !!m.on;
   else if (m.t === 'params') { up.params = m.params; down.params = m.params; }
   else if (m.t === 'score' && game) game.score = m.score; // test hook
+  else if (m.t === 'droneme' && game) { const p = game.players.get(pid); if (p) { p.lives = 0; p.out = true; p.state.drone = 1; p.state.y += 3; p.state.nades = 0; } } // test hook: fly a drone now
+  else if (m.t === 'spares' && game) { for (const p of game.players.values()) if (p.bot) p.lives = Math.min(p.lives, m.n); } // test hook
   else if (m.t === 'foamme' && game) { const p = game.players.get(pid); if (p) applyFoamHit(p.state, !!m.head); } // test hook
 };

@@ -1,8 +1,8 @@
-import { AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, breakReady, raycastMap, rayPlayer } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-import { EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
+import { EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_DRONE, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
 import type { LinkParams } from './linksim';
 import { InputState } from './input';
@@ -11,7 +11,7 @@ import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
-import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -46,7 +46,7 @@ function localTransport(params: LinkParams, name: string, range = false) {
   const t: Transport = { send: (b) => w.postMessage({ t: 'up', b }, [b]), onMessage: null, close() { w.terminate(); } };
   w.onmessage = (e) => t.onMessage?.(e.data as ArrayBuffer);
   w.postMessage({ t: 'init', params, name, range });
-  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }), foamMe: (head: boolean) => w.postMessage({ t: 'foamme', head }) };
+  return { t, pump: () => {}, setParams: (p: LinkParams) => w.postMessage({ t: 'params', params: p }), setScore: (sc: [number, number]) => w.postMessage({ t: 'score', score: sc }), pause: (on: boolean) => w.postMessage({ t: 'pause', on }), foamMe: (head: boolean) => w.postMessage({ t: 'foamme', head }), hook: (m: any) => w.postMessage(m) };
 }
 
 function wsTransport(url: string, timeoutMs = 4000): Promise<Transport> {
@@ -72,6 +72,15 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const canvas = $('c') as HTMLCanvasElement;
   const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), reloadBtn: $('reload'), scopeBtn: $('scopebtn'), touchLayer: $('touch') });
   if (input.isTouch) document.body.classList.add('touch');
+  { // foam grenade: G key / touch button (held = throw when ready)
+    const nb = $('nadebtn'); let on = false, tapAt = -1e9; // a quick tap still counts for a few ticks
+    const down = (e: Event) => { e.preventDefault(); e.stopPropagation(); on = true; tapAt = performance.now(); nb.classList.add('on'); };
+    const up = () => { on = false; nb.classList.remove('on'); };
+    nb.addEventListener('pointerdown', down, { passive: false }); nb.addEventListener('pointerup', up); nb.addEventListener('pointercancel', up);
+    addEventListener('keydown', (e) => { if (e.code === 'KeyG' && !e.repeat) tapAt = performance.now(); });
+    const base = input.buttons.bind(input);
+    input.buttons = () => base() | (on || input.keys.has('KeyG') || performance.now() - tapAt < 120 ? BTN.NADE : 0);
+  }
   const r = new Renderer(canvas, input.isTouch);
   const onResize = () => r.resize(innerWidth, innerHeight);
   addEventListener('resize', onResize); onResize();
@@ -172,18 +181,33 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   const tc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'; // my team blue, enemy red
   net.onEvent = (e) => {
+    if (e.type === EV_HIT && (e.c & HIT_DOWN)) { // a drone was shot down
+      if (e.a === net.id) { rs.hits++; hitMark('show lock'); sfxFoamHit(5, false); killNote(`드론 격추 · ${nameOf(e.b)}`, 'lock'); }
+      const q = e.b === net.id ? net.pred : remotesNow.get(e.b); if (q) r.puff({ x: q.x, y: q.y + 0.2, z: q.z }, 0xffd21f, 0.9);
+      if (e.b === net.id) sfxDroneDown(0, 0); else { const pl = placeOf(e.b); sfxDroneDown(pl.dist, pl.pan); }
+      return;
+    }
+    if (e.type === EV_RAM) { // drone slammed into a robot and burst
+      const q = e.a === net.id ? net.pred : remotesNow.get(e.a);
+      if (q && e.a !== net.id) r.explodeAt(q.x, q.y, q.z);
+      if (e.a === net.id) { killNote(e.c ? `💥 돌진 폭파 · ${nameOf(e.b)}` : `돌진 성공 · ${nameOf(e.b)} 경화`, 'ram'); if (!killcam) startDeath('돌진 성공', '드론이 소모되었습니다'); }
+      else { const pl = placeOf(e.a); sfxRam(pl.dist, pl.pan); }
+      if (e.b === net.id) { const v = $('dmg'); v.style.opacity = '0.8'; setTimeout(() => (v.style.opacity = '0'), 220); hurtBy(e.a, true); }
+      return;
+    }
     if (e.type === EV_HIT) {
       const head = !!(e.c & 1), stacks = hitStacks(e.c), harden = !!(e.c & HIT_HARDEN), detonate = stacks === 0;
+      const area = !!(e.c & (HIT_NADE | HIT_RAM)); // grenade burst / drone ram: no shot, no tracer
       if (e.a === net.id) {
         rs.hits++; if (head) rs.heads++; if (range) rangeStats();
         if (!detonate) {
           hitMark(harden ? 'show lock' : head ? 'show head' : 'show');
           sfxFoamHit(stacks, head);
-          if (harden && head) headshotFx();
-          if (harden) killNote(head ? `헤드샷 경화 · ${nameOf(e.b)}` : `경화 · ${nameOf(e.b)}`, 'lock');
+          if (harden && head && !area) headshotFx();
+          if (harden) killNote(e.c & HIT_NADE ? `수류탄 경화 · ${nameOf(e.b)}` : e.c & HIT_RAM ? `돌진 경화 · ${nameOf(e.b)}` : head ? `헤드샷 경화 · ${nameOf(e.b)}` : `경화 · ${nameOf(e.b)}`, 'lock');
         }
       }
-      { const sh = e.a === net.id ? net.pred : remotesNow.get(e.a); r.hitPuff(e.b, head, sh, stacks, harden); }
+      { const sh = area ? undefined : e.a === net.id ? net.pred : remotesNow.get(e.a); r.hitPuff(e.b, head, sh, stacks, harden); }
       if (e.b === net.id && !detonate) {
         const v = $('dmg'); v.style.opacity = '0.6'; setTimeout(() => (v.style.opacity = '0'), 180);
         sfxFoamHit(stacks, head, 0, 0.7);
@@ -192,17 +216,20 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (harden && e.b !== net.id) { const pl = placeOf(e.b); sfxHarden(Math.max(1, pl.dist), pl.pan); }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
-      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>${net.scores.get(e.b)?.out ? ' <i>· 기체 소진</i>' : ''}`;
+      const dr = !!(e.c & KILL_DRONE);
+      div.innerHTML = e.a === e.b ? `<span class="${tc(e.b)}">${esc(nameOf(e.b))}</span> <i>${dr ? '드론 추락' : '💥 폭파'}</i>`
+        : `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${dr ? '🛸 드론 격추' : e.c & 1 ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>${!dr && net.scores.get(e.b)?.out ? ' <i>· 드론 전환</i>' : ''}`;
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
       if (e.b !== net.id) { const pl = placeOf(e.b); sfxExplode(e.a === net.id ? Math.min(pl.dist, 8) : pl.dist, pl.pan, e.a === net.id); }
+      if (dr) { if (e.b === net.id && !killcam) startDeath('드론 격추', `${e.a !== e.b ? nameOf(e.a) + '에게 ' : ''}격추되었습니다`); if (e.b !== net.id) { const pl = placeOf(e.b); sfxExplode(pl.dist * 1.5 + 5, pl.pan); } return; }
       if (e.a === net.id) { rs.kills++; if (range) rangeStats(); streak++; if (streak >= 2) setTimeout(() => sfxStreak(streak), 700); killNote(`💥 폭파 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 폭파!`, 'streak'), 700); }
-      if (e.b === net.id) { streak = 0; if (!killcam) startDeath(); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 굳은 뒤 ' : ''}폭파당했습니다`; }
+      if (e.b === net.id) { streak = 0; if (!killcam) startDeath('기체 파괴', ''); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 굳은 뒤 ' : ''}폭파당했습니다`; }
     } else if (e.type === EV_PICKUP) {
       const c = net.scraps.find(q => q.id === e.b);
       if (c) r.pickupFx(c.x, c.y, c.z);
-      if (e.a === net.id) { sfxPickup(0, 0); killNote('+1 예비 기체 · 잔해 회수', 'pickup'); const l = $('lives'); l.classList.remove('pop'); void l.offsetWidth; l.classList.add('pop'); }
+      if (e.a === net.id) { sfxPickup(0, 0); killNote(e.c ? '로봇 재조립 완료!' : '+1 예비 기체 · 잔해 회수', 'pickup'); const l = $('lives'); l.classList.remove('pop'); void l.offsetWidth; l.classList.add('pop'); }
       else { const pl = placeOf(e.a); sfxPickup(Math.max(2, pl.dist), pl.pan); }
     } else if (e.type === EV_BREAK && e.a !== net.id) {
       const pl = placeOf(e.a); sfxBreak(Math.max(1, pl.dist), pl.pan);
@@ -212,8 +239,9 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   // ---- own death sequence: slow motion, colour drains, camera lifts out of the body, big title ----
   let death: { t: number; x: number; y: number; z: number; yaw: number } | null = null;
   const canvasEl = document.querySelector('canvas') as HTMLCanvasElement;
-  const startDeath = () => {
+  const startDeath = (title: string, line: string) => {
     const p = net.pred; death = { t: 0, x: p.x, y: p.y, z: p.z, yaw: input.yaw };
+    ($('dead').querySelector('.big') as HTMLElement).textContent = title; $('killer').textContent = line;
     canvasEl.classList.add('dying'); document.body.classList.add('dying'); const d = $('dead'); d.classList.remove('go'); void d.offsetWidth; d.classList.add('go');
     r.explodeAt(p.x, p.y, p.z); sfxSignalLost();
   };
@@ -298,11 +326,12 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   $('foamwet').style.backgroundImage = foamEdge(true); $('foamhard').style.backgroundImage = foamEdge(false);
   $('fkeyb').textContent = input.isTouch ? '점프' : 'SPACE';
+  if (input.isTouch) $('dronekeys').textContent = '조이스틱: 시선 방향으로 비행 · 점프: 상승';
   const pipEls = [...document.querySelectorAll('#fpips i')] as HTMLElement[];
   const prevF = { foam: 0, hard: 0, frozen: 0, ready: false, key: '' };
   const selfFoamHud = (dt: number) => {
     void dt;
-    const st = net.pred, live = alive0() && !killcam;
+    const st = net.pred, live = alive0() && !killcam && !st.drone;
     const foam = live ? st.foam : 0, hard = live ? st.hard : 0, frozen = live ? st.frozen : 0, ready = live && breakReady(st);
     // transitions (prediction: break-out shows the instant you press jump)
     if (live) {
@@ -359,16 +388,24 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   // remote footsteps (positioned), respawn, round result sounds
   const stepMem = new Map<number, { x: number; z: number; acc: number }>();
-  const remoteSteps = (list: { id: number; x: number; y: number; z: number; alive: boolean }[]) => {
+  const remoteSteps = (list: { id: number; x: number; y: number; z: number; alive: boolean; drone: boolean }[]) => {
     const me = net.pred;
+    // rotor buzz: my own drone, or the nearest one around me (you hear an incoming drone before you see it)
+    { let lv = 0, pan = 0, sp = 0;
+      if (alive0() && net.pred.drone && !killcam) { lv = net.pred.frozen ? 0.3 : 0.55; sp = Math.hypot(net.pred.vx, net.pred.vy, net.pred.vz); }
+      else for (const q of list) { if (!q.alive || !q.drone) continue; const dx = q.x - me.x, dz = q.z - me.z, d = Math.hypot(dx, q.y - me.y, dz); const l = Math.max(0, 1 - d / 28); if (l > lv) { lv = l; pan = -Math.sin(Math.atan2(-dx, -dz) - input.yaw); sp = 11; } }
+      droneHum(paused ? 0 : lv, pan, sp); }
     for (const q of list) {
+      if (q.drone) continue;
       const m = stepMem.get(q.id); if (!m) { stepMem.set(q.id, { x: q.x, z: q.z, acc: 0 }); continue; }
       const mv = Math.hypot(q.x - m.x, q.z - m.z); m.x = q.x; m.z = q.z;
       if (!q.alive || mv > 1) continue;
       m.acc += mv; if (m.acc > 2.3) { m.acc = 0; const dx = q.x - me.x, dz = q.z - me.z; sfxStepAt(Math.hypot(dx, dz), -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); }
     }
   };
-  net.onRespawn = (yaw) => { input.yaw = yaw; input.pitch = 0; if (started) sfxRespawn(); started = true; };
+  net.onRespawn = (yaw) => { input.yaw = yaw; input.pitch = 0; if (started) { if (net.pred.drone) sfxDroneLaunch(); else sfxRespawn(); } started = true; };
+  net.onThrow = () => sfxThrow();
+  net.onNadeBurst = (x, y, z, mine) => { r.nadeBurst(x, y, z); const me = net.pred, dx = x - me.x, dz = z - me.z; sfxNadeBurst(mine ? Math.min(6, Math.hypot(dx, dz)) : Math.hypot(dx, dz), -Math.sin(Math.atan2(-dx, -dz) - input.yaw)); };
   let started = false, lastWinner = 0, hbT = 0, wasGround = true, lastVy = 0, wantScopePrev = false;
   let lastReload = 0, stepAcc = 0, wasEmptyClick = 0;
 
@@ -389,8 +426,8 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       }
       // jump / land
       const g = net.pred.onGround;
-      if (wasGround && !g && net.pred.vy > 1 && alive0()) sfxJump();
-      if (!wasGround && g && alive0()) sfxLand(Math.min(1, -lastVy / 12));
+      if (wasGround && !g && net.pred.vy > 1 && alive0() && !net.pred.drone) sfxJump();
+      if (!wasGround && g && alive0() && !net.pred.drone) sfxLand(Math.min(1, -lastVy / 12));
       wasGround = g; lastVy = net.pred.vy;
       const rl = net.pred.reload;
       if (rl === RELOAD_TICKS - 1 && lastReload !== rl) sfxReload();
@@ -398,12 +435,12 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       lastReload = rl;
       // footsteps
       const hs = Math.hypot(net.pred.vx, net.pred.vz);
-      if (net.pred.onGround && hs > 2 && alive0()) { stepAcc += hs * TICK_MS / 1000; if (stepAcc > 2.3) { stepAcc = 0; sfxStep(); } }
+      if (net.pred.onGround && hs > 2 && alive0() && !net.pred.drone) { stepAcc += hs * TICK_MS / 1000; if (stepAcc > 2.3) { stepAcc = 0; sfxStep(); } }
   };
   /** Click-to-shot latency: on a fresh trigger press, run the next tick right away instead of waiting for the
    *  next frame/tick boundary. The tick is borrowed from the future (acc goes negative), so the input rate stays 60/s. */
   input.onFirePress = () => {
-    if (paused || killcam || !alive0() || net.pred.frozen > 0 || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
+    if (paused || killcam || !alive0() || net.pred.drone || net.pred.frozen > 0 || net.pred.fireCd > 0 || net.pred.reload > 0 || acc < 0) return;
     acc -= TICK_MS; doTick();
   };
   const frame = () => {
@@ -418,10 +455,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
 
     // fire-held aim assist (tracks the enemy nearest the crosshair)
     remoteSteps(remotes);
-    r.setScraps(net.scraps, dt);
+    r.setScraps(net.scraps, dt); r.setNades(net.nades);
+    { const dr = alive0() && !!net.pred.drone && !killcam; document.body.classList.toggle('drone', dr); document.body.classList.toggle('dronedown', dr && net.pred.frozen > 0); }
     if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
-    hbT -= dt; if (alive0() && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
-    if (settings.assist && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
+    hbT -= dt; if (alive0() && !net.pred.drone && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
+    if (settings.assist && !net.pred.drone && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
       const sp = net.selfRenderPos(Math.max(0, acc) / TICK_MS);
       const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
       if (a) { input.yaw = a.yaw; input.pitch = a.pitch; }
@@ -450,7 +488,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }
     if (!killcam) {
     // scope: smooth zoom; can't stay scoped while reloading or dead
-      const wantScope = input.scope && alive && net.pred.reload === 0 && !paused;
+      const wantScope = input.scope && alive && !net.pred.drone && net.pred.reload === 0 && !paused;
       if (wantScope !== wantScopePrev) { sfxScope(wantScope); wantScopePrev = wantScope; }
       r.zoom += ((wantScope ? 1 : 0) - r.zoom) * Math.min(1, dt / 70);
       if (r.zoom < 0.002) r.zoom = 0;
@@ -468,7 +506,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         const T = death.t / 1000;
         const slow = T < 1.3 ? 0.3 : Math.min(1, 0.3 + (T - 1.3) * 1.2); // slow motion, then back to normal
         const gs = Math.min(1, T / 0.45); canvasEl.style.setProperty('--gs', gs.toFixed(3));
-        const self = { id: net.id, team: net.myTeam, x: death.x, y: death.y, z: death.z, yaw: death.yaw, pitch: 0, alive: false, foam: 0, ft: 0 };
+        const self = { id: net.id, team: net.myTeam, x: death.x, y: death.y, z: death.z, yaw: death.yaw, pitch: 0, alive: false, foam: 0, ft: 0, drone: false };
         r.updatePlayers([...remotes, self], net.myTeam, dt * slow);
         updateHurt(dt * slow);
         // camera leaves the body: rises and pulls back while slowly circling it
@@ -487,18 +525,18 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       } else {
         r.updatePlayers(remotes, net.myTeam, dt);
         updateHurt(dt);
-        r.render(dt, { x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, input.yaw, input.pitch, alive);
+        r.render(dt, { x: p.x, y: p.y + (net.pred.drone ? DRONE_EYE : EYE_HEIGHT), z: p.z }, input.yaw, input.pitch, alive && !net.pred.drone);
       }
 
     }
     // hit-zone ring: exactly the on-screen size of the widened hit area (AIM_PAD) at the distance the crosshair points to
     {
       const hz = $('hz');
-      if (killcam || !alive0()) hz.style.display = 'none';
+      if (killcam || !alive0() || net.pred.drone) hz.style.display = 'none';
       else {
         const p = net.pred, o = [p.x, p.y + EYE_HEIGHT, p.z], d = aimDir(input.yaw, input.pitch);
         let t = raycastMap(o, d, WEAPON_RANGE); let aimed: (typeof remotes)[number] | null = null;
-        for (const q of remotes) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD); if (h && h.t < t) { t = h.t; aimed = q; } }
+        for (const q of remotes) if (q.alive && q.team !== net.myTeam) { const h = rayPlayer(o, d, q.x, q.y, q.z, AIM_PAD, q.drone); if (h && h.t < t) { t = h.t; aimed = q; } }
         // aiming at a set (immobilized) enemy: crosshair turns into a pulsing orange detonate mark; still-setting foam: pale (wait)
         const cs = aimed && (aimed.foam & PF_FROZEN) ? 'det' : aimed && (aimed.foam & PF_HARD) ? 'hold' : '';
         if (cs !== crossState) { crossState = cs; $('cross').className = cs; }
@@ -557,20 +595,20 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
       const mine = net.myTeam;
       // robots left per side = spare robots + robots still on the field
-      const left = [0, 0]; for (const q of net.scores.values()) { if (q.team !== 0 && q.team !== 1) continue; left[q.team === mine ? 0 : 1] += q.lives + (q.alive ? 1 : 0); }
+      const left = [0, 0]; for (const q of net.scores.values()) { if (q.team !== 0 && q.team !== 1) continue; left[q.team === mine ? 0 : 1] += q.lives + (q.alive && !q.drone ? 1 : 0); }
       const scoreKey = `${net.score[mine]}:${net.score[1 - mine]}:${left[0]}:${left[1]}`;
       if (scoreKey !== lastScoreKey) { lastScoreKey = scoreKey; $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 또는 전멸</b><span>아군 · 상대</span><span class="spare">남은 기체 <b style="color:#5aa8ff">${left[0]}</b> : <b style="color:#ff6b61">${left[1]}</b></span></div><div class="t r num">${net.score[1 - mine]}</div>`; }
-      { const me = net.scores.get(net.id); const n = me ? me.lives : LIVES; const key = String(n);
-        if ((window as any).__livesKey !== key) { (window as any).__livesKey = key; $('lives').innerHTML = `${'<i></i>'.repeat(Math.min(9, n))}${n < LIVES ? '<i class="x"></i>'.repeat(LIVES - n) : ''}<span>예비 기체 ${n}</span>`; } }
+      { const me = net.scores.get(net.id); const n = me ? me.lives : LIVES; const key = `${n}|${me?.out}`;
+        if ((window as any).__livesKey !== key) { (window as any).__livesKey = key; $('lives').innerHTML = me?.out ? '<span>예비 기체 0 · 드론 출격 중</span>' : `${'<i></i>'.repeat(Math.min(9, n))}${n < LIVES ? '<i class="x"></i>'.repeat(LIVES - n) : ''}<span>예비 기체 ${n}</span>`; } }
+      { const k = `${pr.nades}`; if ((window as any).__nadeKey !== k) { (window as any).__nadeKey = k; $('nadeicons').innerHTML = '<i></i>'.repeat(pr.nades) + '<i class="x"></i>'.repeat(Math.max(0, NADES - pr.nades)); $('nadebtn').classList.toggle('empty', pr.nades === 0); } }
       if (net.winner && !killcam) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; const wiped = [...net.scores.values()].filter(q => q.team === (won ? 1 - mine : mine)).every(q => q.out);
         bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">${wiped ? (won ? '상대 기체 전멸 · ' : '아군 기체 전멸 · ') : ''}아군 ${net.score[mine]} : ${net.score[1 - mine]} 상대 · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
       else $('banner').style.display = 'none';
       if (killcam) $('banner').style.display = 'none';
       if (s && !s.alive) {
         const me = net.scores.get(net.id), out = !!me?.out;
-        $('respawn').textContent = (s.respawn / 60).toFixed(1);
-        $('respline').style.display = out ? 'none' : '';
-        $('spareline').textContent = out ? '남은 예비 기체가 없습니다 · 라운드가 끝날 때까지 관전' : `예비 기체 ${me?.lives ?? 0}대 남음 · 잔해를 회수하면 +1`;
+        $('respline').innerHTML = `${out ? '드론 출격까지' : '리스폰까지'} <span class="num">${(s.respawn / 60).toFixed(1)}</span>초`;
+        $('spareline').textContent = out ? '예비 기체가 없어 자폭 드론으로 출격합니다 · 잔해에 내려앉으면 로봇 재조립' : `예비 기체 ${me?.lives ?? 0}대 남음 · 잔해를 회수하면 +1`;
         $('dead').classList.toggle('outall', out);
       }
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
