@@ -289,3 +289,33 @@ export function vmFoam(mesh: THREE.InstancedMesh, stacks: number, set: number, f
   }
   mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 }
+
+// ---------------------------------------------------------------- wrecks (recoverable robot parts)
+/** a pile of broken robot parts: shared geometry, one draw call per pile (+ beacon) */
+let scrapCache: THREE.BufferGeometry | null = null;
+export function scrapGeo() {
+  if (scrapCache) return scrapCache;
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const parts: THREE.BufferGeometry[] = [];
+  const cols = [C.base, C.panel, C.deep, C.metal, 0x8a3dff, 0xffd21f];
+  for (let i = 0; i < 14; i++) {
+    const a = rnd() * 6.28, d = rnd() * 0.45, w = 0.08 + rnd() * 0.22;
+    parts.push(box(w, 0.05 + rnd() * 0.16, 0.08 + rnd() * 0.2, cols[i % cols.length], Math.cos(a) * d, 0.06 + rnd() * 0.12, Math.sin(a) * d, rnd() * 2, rnd() * 3, rnd() * 2));
+  }
+  parts.push(box(0.19, 0.2, 0.24, C.base, 0.1, 0.12, -0.05, 0.4, 0.6, 1.2)); // a head lying on its side
+  parts.push(box(0.13, 0.028, 0.02, 0xffffff, 0.1, 0.16, -0.18, 0.4, 0.6, 1.2));
+  parts.push(cyl(0.12, 0.3, C.metal, -0.2, 0.12, 0.12, 1.4, 0.3, 10)); // dented foam tank
+  return (scrapCache = mergeGeometries(parts));
+}
+export const RECYCLE = 0x3dffc0; // wreck beacon colour (recover = rebuild): not a team or foam colour
+
+/** team badge shown over a set (purple) robot: friend or foe at a glance */
+export function teamBadge(mate: boolean) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d')!;
+  g.fillStyle = mate ? '#2f7dff' : '#ff3b30'; g.strokeStyle = '#fff'; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(14, 6); g.lineTo(114, 6); g.quadraticCurveTo(122, 6, 122, 14); g.lineTo(122, 40); g.quadraticCurveTo(122, 48, 114, 48); g.lineTo(76, 48); g.lineTo(64, 60); g.lineTo(52, 48); g.lineTo(14, 48); g.quadraticCurveTo(6, 48, 6, 40); g.lineTo(6, 14); g.quadraticCurveTo(6, 6, 14, 6); g.fill(); g.stroke();
+  g.fillStyle = '#fff'; g.font = '800 30px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(mate ? '아군' : '적', 64, 28);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
+  s.scale.set(0.9, 0.45, 1); s.center.set(0.5, 0); return s;
+}

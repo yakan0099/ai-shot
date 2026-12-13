@@ -37,7 +37,9 @@ export class ClientNet {
   // ping
   rtt = 0; rttJitter = 0; private lastPing = -1e9;
   roster = new Map<number, RosterEntry>();
-  scores = new Map<number, { kills: number; deaths: number }>();
+  scores = new Map<number, { kills: number; deaths: number; lives: number; out: boolean; team: number; alive: boolean }>();
+  /** wrecks on the ground (server list, refreshed when it changes) */
+  scraps: import('../shared/protocol').Scrap[] = [];
   latestPlayers: PlayerSnap[] = [];
   score: [number, number] = [0, 0]; winner = 0; roundTimer = 0; myTeam = 0;
   stats: NetStats = { corrections: 0, correctionSum: 0, maxCorrection: 0, snapshots: 0, stallFrames: 0, frames: 0, lastCorrection: 0 };
@@ -101,7 +103,8 @@ export class ClientNet {
     }
     this.score = s.score; this.winner = s.winner; this.roundTimer = s.roundTimer;
     const meP = s.players.find(p => p.id === this.id); if (meP) this.myTeam = meP.team;
-    for (const p of s.players) this.scores.set(p.id, { kills: p.kills, deaths: p.deaths });
+    for (const p of s.players) this.scores.set(p.id, { kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, team: p.team, alive: p.alive });
+    if (s.scraps) this.scraps = s.scraps;
     for (const e of s.events) this.onEvent?.(e);
 
     // --- reconciliation ---

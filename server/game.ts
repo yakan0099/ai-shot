@@ -1,12 +1,12 @@
 import {
-  TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
+  LIVES, MAX_LIVES, MAX_SCRAPS, SCRAP_PICK_R, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   BTN, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, newState, PState, raycastMap, rayPlayer, stepPlayer } from '../shared/physics';
 import {
-  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_HIT, EV_KILL,
+  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, Scrap,
   GameEvent, HIT_HARDEN, PF_FROZEN, PF_HARD, PF_READY, PlayerSnap, quantizeInput,
 } from '../shared/protocol';
 import { BotBrain } from './bot';
@@ -15,6 +15,7 @@ export interface SPlayer {
   id: number; name: string; bot: BotBrain | null; team: number;
   state: PState; yaw: number; pitch: number;
   alive: boolean; respawn: number;
+  /** spare robots left this round */ lives: number; /** destroyed with no spare left: out until the round ends */ out: boolean;
   /** the current hardening came from a headshot (kill feed) */ frozeHead: boolean;
   /** ticks without any input processed (a stalled/hidden client still hardens and can be freed) */ starve: number;
   kills: number; deaths: number;
@@ -35,6 +36,8 @@ export class Game {
   onShot: ((shooter: number, victim: number, head: boolean, rewind: number) => void) | null = null;
   onFireDebug: ((info: { shooter: number; seq: number; viewTick: number; vt: number; latest: number; found: number; hit: boolean; deadTarget: boolean; o: number[]; d: number[]; targets: any[] }) => void) | null = null;
   private spawnIdx = 0;
+  /** wrecks on the ground (robot parts that can be recovered for a spare robot) */
+  scraps: Scrap[] = []; private scrapId = 0; private scrapDirty = true;
   score: [number, number] = [0, 0];
   winner = 0; // 0 playing, 1 red won, 2 blue won (intermission)
   roundTimer = 0;
@@ -81,7 +84,7 @@ export class Game {
     if (team === undefined) team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
     const p: SPlayer = {
       id, name, team, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
-      alive: true, respawn: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
+      alive: true, respawn: 0, lives: LIVES, out: false, frozeHead: false, starve: 0, kills: 0, deaths: 0,
       queue: [], lastSeq: 0, protect: 0, budget: 4, fired: false, send,
     };
     this.spawn(p);
@@ -155,8 +158,8 @@ export class Game {
   }
 
   private resetRound() {
-    this.score = [0, 0]; this.winner = 0;
-    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.queue.length = 0; this.spawn(p); }
+    this.score = [0, 0]; this.winner = 0; this.scraps.length = 0; this.scrapDirty = true;
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.lives = LIVES; p.out = false; p.queue.length = 0; this.spawn(p); }
   }
 
   step() {
@@ -183,7 +186,18 @@ export class Game {
       // a client that stops sending (hidden tab, stall) still hardens on time: no frozen-forever statues
       if (n === 0 && p.alive && ++p.starve > 30) foamTick(p.state, 0); else if (n) p.starve = 0;
       if (p.protect > 0) p.protect--;
-      if (!p.alive && --p.respawn <= 0) this.spawn(p);
+      if (!p.alive && !p.out && --p.respawn <= 0) this.spawn(p);
+    }
+    // recover wrecks: walk over one = +1 spare robot (either team's wreck)
+    if (this.scraps.length) for (const p of this.players.values()) {
+      if (!p.alive || p.lives >= MAX_LIVES || (p.bot?.dummy)) continue;
+      for (let i = 0; i < this.scraps.length; i++) {
+        const c = this.scraps[i];
+        if (Math.hypot(c.x - p.state.x, c.z - p.state.z) < SCRAP_PICK_R && Math.abs(c.y - p.state.y) < 1.6) {
+          p.lives++; this.scraps.splice(i, 1); this.scrapDirty = true;
+          this.pendingEvents.push({ type: EV_PICKUP, a: p.id, b: c.id, c: 0 }); break;
+        }
+      }
     }
     // record lag-compensation history (positions as clients will see them for this tick)
     const pos = new Map<number, { x: number; y: number; z: number; alive: boolean }>();
@@ -243,7 +257,16 @@ export class Game {
       this.pendingEvents.push({ type: EV_HIT, a: p.id, b: v.id, c: best.head ? 1 : 0 });
       this.onShot?.(p.id, v.id, best.head, this.tick - vt);
       v.alive = false; v.respawn = this.range ? 45 : RESPAWN_TICKS; v.deaths++; p.kills++;
-      if (!this.range && ++this.score[p.team] >= SCORE_TO_WIN && !this.winner) { this.winner = p.team + 1; this.roundTimer = ROUND_END_TICKS; }
+      if (!this.range) {
+        // a spare robot is used for the respawn; with none left the player is out for the round
+        if (v.lives > 0) v.lives--; else v.out = true;
+        // the wreck stays where it fell: parts anyone can recover
+        this.scraps.push({ id: this.scrapId = (this.scrapId + 1) % 250, x: v.state.x, y: v.state.y, z: v.state.z });
+        if (this.scraps.length > MAX_SCRAPS) this.scraps.shift();
+        this.scrapDirty = true;
+        const wiped = [...this.players.values()].every(o => o.team !== v.team || o.out);
+        if ((++this.score[p.team] >= SCORE_TO_WIN || wiped) && !this.winner) { this.winner = p.team + 1; this.roundTimer = ROUND_END_TICKS; }
+      }
       v.state.vx = v.state.vz = 0; v.state.foam = v.state.hard = v.state.frozen = v.state.foamT = 0;
       this.pendingEvents.push({ type: EV_KILL, a: p.id, b: v.id, c: v.frozeHead ? 1 : 0 });
       return;
@@ -258,14 +281,15 @@ export class Game {
   private sendSnapshots() {
     const players: PlayerSnap[] = [];
     for (const p of this.players.values()) {
-      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths });
+      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out });
     }
     const events = this.pendingEvents.splice(0, 60);
+    const scraps = this.scrapDirty || this.tick % 30 === 0 ? this.scraps : undefined; this.scrapDirty = false;
     for (const p of this.players.values()) {
       if (!p.send) continue;
       const s = p.state;
       const buf = encodeSnapshot({
-        score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
+        scraps, score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
         self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, alive: p.alive, respawn: Math.max(0, p.respawn) },
         players, events,

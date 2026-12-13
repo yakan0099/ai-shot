@@ -208,3 +208,9 @@ export function sfxWhoosh() { if (!ctx) return; const t = ctx.currentTime, o = o
 /** someone else's footstep, positioned */
 export function sfxStepAt(dist: number, pan: number) { if (!ctx || dist > 25) return; const t = ctx.currentTime; noise(out(pan), t, 0.07, 0.12 * (1 - dist / 25), 'bandpass', 300 + Math.random() * 100, 1.2); }
 export function sfxCountdown(final: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, final ? 1320 : 880, final ? 1320 : 880, final ? 0.4 : 0.12, 0.15, 'square'); }
+/** recovered a wreck: parts click into place, rising chime (positioned for others) */
+export function sfxPickup(dist = 0, pan = 0) {
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan); const v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 35);
+  for (let i = 0; i < 3; i++) noise(o, t + i * 0.05, 0.04, 0.3 * v, 'bandpass', 2200 + i * 600, 4);
+  [660, 880, 1320].forEach((f, i) => tone(o, t + 0.08 + i * 0.07, f, f, 0.16, 0.16 * v, 'triangle'));
+}

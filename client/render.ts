@@ -5,16 +5,16 @@ import { MAP_BOXES } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
 import { concreteTex, crateTex, flashTex, groundTex, metalTex, radialTex } from './textures';
-import { FoamFx, FoamView, glowMat, newFoamView, robotGeo, vmFoam } from './robot';
+import { FoamFx, FoamView, glowMat, newFoamView, RECYCLE, robotGeo, scrapGeo, teamBadge, vmFoam } from './robot';
 import { FOAM_MAX } from '../shared/constants';
-import { PF_FROZEN } from '../shared/protocol';
+import { PF_FROZEN, PF_HARD, Scrap } from '../shared/protocol';
 
 // colours are relative to the viewer: index 0 = enemy (red), 1 = my team (blue)
 const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
 interface Tracer { line: THREE.Mesh; life: number; max: number; }
-interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; }
+interface PView { mat: THREE.MeshLambertMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; }
 
 /** Box with UVs scaled to world size so textures keep a constant density. */
 function worldBox(w: number, h: number, d: number, density = 0.5) {
@@ -251,6 +251,35 @@ export class Renderer {
 
   /** Robot model: body, glow strips and 2 legs = 4 draw calls per robot (geometry shared per side). */
   private playerMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private ringGeo = (() => { const g = new THREE.RingGeometry(0.62, 0.8, 36); g.rotateX(-Math.PI / 2); return g; })();
+  private ringMat = [0xff3b30, 0x2f7dff].map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+  // ---- wrecks ----
+  private scrapMeshes = new Map<number, { g: THREE.Group; beacon: THREE.Mesh; gem: THREE.Mesh; t: number }>();
+  private beaconGeo = (() => { const g = new THREE.CylinderGeometry(0.32, 0.32, 2.4, 16, 1, true); g.translate(0, 1.2, 0); return g; })();
+  private beaconMat = new THREE.MeshBasicMaterial({ color: RECYCLE, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  private gemGeo = new THREE.OctahedronGeometry(0.14);
+  private gemMat = new THREE.MeshBasicMaterial({ color: RECYCLE, toneMapped: false });
+  /** sync wreck piles with the server list (parts glint under a soft recycle beacon) */
+  setScraps(list: Scrap[], frameMs: number) {
+    const seen = new Set<number>();
+    for (const c of list) {
+      seen.add(c.id);
+      let m = this.scrapMeshes.get(c.id);
+      if (!m) {
+        const g = new THREE.Group(); g.add(new THREE.Mesh(scrapGeo(), this.playerMat));
+        const beacon = new THREE.Mesh(this.beaconGeo, this.beaconMat); g.add(beacon);
+        const gem = new THREE.Mesh(this.gemGeo, this.gemMat); gem.position.y = 1.0; g.add(gem);
+        const floor = c.y + 0.1 - raycastMap([c.x, c.y + 0.1, c.z], [0, -1, 0], 6);
+        g.position.set(c.x, floor, c.z); g.rotation.y = (c.id * 2.399) % 6.28; this.scene.add(g);
+        m = { g, beacon, gem, t: Math.random() * 6 }; this.scrapMeshes.set(c.id, m);
+      }
+      m.t += frameMs / 1000;
+      m.gem.rotation.y = m.t * 2; m.gem.position.y = 0.95 + Math.sin(m.t * 2.5) * 0.08;
+    }
+    for (const [id, m] of this.scrapMeshes) if (!seen.has(id)) { this.scene.remove(m.g); this.scrapMeshes.delete(id); }
+  }
+  /** someone recovered a wreck: parts fly up into them */
+  pickupFx(x: number, y: number, z: number) { this.puff({ x, y: y + 0.6, z }, RECYCLE, 1.4); this.puff({ x, y: y + 1.2, z }, 0xffffff, 0.8); }
   private buildPlayer(team: number, mate: boolean, id: number): PView {
     const g = new THREE.Group();
     const geo = robotGeo(mate ? 1 : 0);
@@ -265,8 +294,11 @@ export class Renderer {
       const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.18, 4), new THREE.MeshBasicMaterial({ color: 0x7dffa0, fog: false }));
       mk.rotation.x = Math.PI; mk.position.y = 2.15; g.add(mk);
     }
+    // friend-or-foe for a set robot (the purple shell hides the team paint): badge overhead + team ring on the floor
+    const badge = teamBadge(mate); badge.position.y = 2.25; badge.visible = false; g.add(badge);
+    const ring = new THREE.Mesh(this.ringGeo, mate ? this.ringMat[1] : this.ringMat[0]); ring.position.y = 0.04; ring.visible = false; g.add(ring);
     this.scene.add(g);
-    return { mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
+    return { badge, ring, mat, hitT: 0, flinch: 0, g, legL, legR, armL: legL, phase: 0, lx: 0, lz: 0, alive: true, deathT: 0, team, flash, flashT: 0, foam: newFoamView(id), floor: 0 };
   }
 
   /** own robot blows up (my death): same explosion others see */
@@ -310,6 +342,7 @@ export class Renderer {
         v.g.visible = true; v.g.rotation.set(-fl * 0.18, p.yaw, 0, 'YXZ'); v.g.position.set(p.x, p.y, p.z);
         v.g.updateMatrix();
         v.foam.foam = p.foam; v.foam.ft = p.ft;
+        const setFoam = (p.foam & (PF_FROZEN | PF_HARD)) !== 0; v.badge.visible = setFoam; v.ring.visible = setFoam;
         this.foamFx.add(v.g.matrix, v.foam, frameMs, v.g.position);
       }
       if (v.hitT > 0) { v.hitT -= frameMs; v.mat.emissiveIntensity = Math.max(0, v.hitT / 140) * 0.7; v.mat.emissive.setHex(0xffe060); }

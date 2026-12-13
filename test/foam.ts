@@ -1,7 +1,7 @@
 // Headless rules check for the sticky-foam combat (server + shared physics only).
 import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT } from '../shared/constants';
 import { applyFoamHit, newState, stepPlayer, breakReady } from '../shared/physics';
-import { EV_BREAK, EV_HIT, EV_KILL, HIT_HARDEN, decodeS2C } from '../shared/protocol';
+import { EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, HIT_HARDEN, decodeS2C } from '../shared/protocol';
 import { Game } from '../server/game';
 
 let fails = 0;
@@ -43,5 +43,16 @@ for (const k of [0, 1, 3, 4]) ok(Math.abs(speedAfter(k) - MOVE_SPEED * (1 - 0.1 
   console.log('3 min bot match', JSON.stringify(ev), 'score', g.score, 'avg tick', (ms / (60 * 180)).toFixed(3), 'ms', 'snapshot', (snapBytes / snaps).toFixed(0), 'B');
   ok(ev.harden > 5 && ev.kill > 5, 'bots harden and explode enemies');
   ok(ev.kill <= ev.harden, 'every kill was preceded by hardening');
+}
+// 7. lives + wrecks: long bot match
+{
+  const g = new Game(); g.fillBots();
+  let picks = 0, wins = 0, maxScraps = 0, outSeen = 0, lastWinner = 0; const winScores: string[] = [];
+  const sid = g.addPlayer('watch', false, (b) => { const m = decodeS2C(b); if (m && m.t === 11) { for (const e of m.snap.events) if (e.type === EV_PICKUP) picks++; if (m.snap.scraps) maxScraps = Math.max(maxScraps, m.snap.scraps.length); outSeen = Math.max(outSeen, m.snap.players.filter(q => q.out).length);
+    if (m.snap.winner && !lastWinner) { wins++; winScores.push(m.snap.score.join(':') + ' out=' + m.snap.players.filter(q => q.out).length); } lastWinner = m.snap.winner; } });
+  g.fillBots(); // the watcher stands still in team 0 (a free target)
+  for (let i = 0; i < 60 * 600; i++) g.step();
+  console.log('10 min: pickups', picks, 'rounds won', wins, winScores.join(' | '), 'max wrecks', maxScraps, 'max out', outSeen);
+  ok(picks > 0, 'bots recover wrecks'); ok(wins > 0, 'rounds end (30 kills or wipe)'); ok(outSeen > 0, 'robots run out of spares');
 }
 console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);

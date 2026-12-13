@@ -1,8 +1,8 @@
-import { AIM_PAD, BREAK_TICKS, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, breakReady, raycastMap, rayPlayer } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-import { EV_BREAK, EV_HIT, EV_KILL, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
+import { EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
 import type { LinkParams } from './linksim';
 import { InputState } from './input';
@@ -11,7 +11,7 @@ import { KillCam } from './replay';
 import { AimAssist } from './aimassist';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
-import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -192,13 +192,18 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (harden && e.b !== net.id) { const pl = placeOf(e.b); sfxHarden(Math.max(1, pl.dist), pl.pan); }
     } else if (e.type === EV_KILL) {
       const div = document.createElement('div');
-      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>`;
+      div.innerHTML = `<b class="${tc(e.a)}">${esc(nameOf(e.a))}</b> <i>${e.c ? '🎯💥 헤드샷 폭파' : '💥 폭파'}</i> <span class="${tc(e.b)}">${esc(nameOf(e.b))}</span>${net.scores.get(e.b)?.out ? ' <i>· 기체 소진</i>' : ''}`;
       if (e.a === net.id || e.b === net.id) div.className = 'mine';
       feed.prepend(div); setTimeout(() => div.remove(), 6000);
       while (feed.children.length > 5) feed.lastChild!.remove();
       if (e.b !== net.id) { const pl = placeOf(e.b); sfxExplode(e.a === net.id ? Math.min(pl.dist, 8) : pl.dist, pl.pan, e.a === net.id); }
       if (e.a === net.id) { rs.kills++; if (range) rangeStats(); streak++; if (streak >= 2) setTimeout(() => sfxStreak(streak), 700); killNote(`💥 폭파 · ${nameOf(e.b)}`, e.c ? 'head' : ''); if (streak >= 2) setTimeout(() => killNote(`${streak}연속 폭파!`, 'streak'), 700); }
       if (e.b === net.id) { streak = 0; if (!killcam) startDeath(); $('killer').textContent = `${nameOf(e.a)}에게 ${e.c ? '헤드샷으로 굳은 뒤 ' : ''}폭파당했습니다`; }
+    } else if (e.type === EV_PICKUP) {
+      const c = net.scraps.find(q => q.id === e.b);
+      if (c) r.pickupFx(c.x, c.y, c.z);
+      if (e.a === net.id) { sfxPickup(0, 0); killNote('+1 예비 기체 · 잔해 회수', 'pickup'); const l = $('lives'); l.classList.remove('pop'); void l.offsetWidth; l.classList.add('pop'); }
+      else { const pl = placeOf(e.a); sfxPickup(Math.max(2, pl.dist), pl.pan); }
     } else if (e.type === EV_BREAK && e.a !== net.id) {
       const pl = placeOf(e.a); sfxBreak(Math.max(1, pl.dist), pl.pan);
     }
@@ -413,6 +418,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
 
     // fire-held aim assist (tracks the enemy nearest the crosshair)
     remoteSteps(remotes);
+    r.setScraps(net.scraps, dt);
     if (net.winner !== lastWinner) { if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
     hbT -= dt; if (alive0() && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
     if (settings.assist && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
@@ -550,12 +556,23 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       $('kd').textContent = sc ? `${sc.kills} 킬 / ${sc.deaths} 데스` : '';
       $('dead').style.display = s && !s.alive && !net.winner ? 'flex' : 'none';
       const mine = net.myTeam;
-      const scoreKey = `${net.score[mine]}:${net.score[1 - mine]}`;
-      if (scoreKey !== lastScoreKey) { lastScoreKey = scoreKey; $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 선승</b><span>아군 · 상대</span></div><div class="t r num">${net.score[1 - mine]}</div>`; }
-      if (net.winner && !killcam) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">아군 ${net.score[mine]} : ${net.score[1 - mine]} 상대 · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
+      // robots left per side = spare robots + robots still on the field
+      const left = [0, 0]; for (const q of net.scores.values()) { if (q.team !== 0 && q.team !== 1) continue; left[q.team === mine ? 0 : 1] += q.lives + (q.alive ? 1 : 0); }
+      const scoreKey = `${net.score[mine]}:${net.score[1 - mine]}:${left[0]}:${left[1]}`;
+      if (scoreKey !== lastScoreKey) { lastScoreKey = scoreKey; $('score').innerHTML = `<div class="t b num me">${net.score[mine]}</div><div class="mid"><b>${SCORE_TO_WIN}킬 또는 전멸</b><span>아군 · 상대</span><span class="spare">남은 기체 <b style="color:#5aa8ff">${left[0]}</b> : <b style="color:#ff6b61">${left[1]}</b></span></div><div class="t r num">${net.score[1 - mine]}</div>`; }
+      { const me = net.scores.get(net.id); const n = me ? me.lives : LIVES; const key = String(n);
+        if ((window as any).__livesKey !== key) { (window as any).__livesKey = key; $('lives').innerHTML = `${'<i></i>'.repeat(Math.min(9, n))}${n < LIVES ? '<i class="x"></i>'.repeat(LIVES - n) : ''}<span>예비 기체 ${n}</span>`; } }
+      if (net.winner && !killcam) { const won = net.winner - 1 === mine; const bn = $('banner'); bn.style.display = 'flex'; bn.className = won ? 'win' : 'lose'; const wiped = [...net.scores.values()].filter(q => q.team === (won ? 1 - mine : mine)).every(q => q.out);
+        bn.innerHTML = `${won ? '승리' : '패배'}<div class="s">${wiped ? (won ? '상대 기체 전멸 · ' : '아군 기체 전멸 · ') : ''}아군 ${net.score[mine]} : ${net.score[1 - mine]} 상대 · ${(net.roundTimer / 60).toFixed(0)}초 후 새 라운드</div>`; }
       else $('banner').style.display = 'none';
       if (killcam) $('banner').style.display = 'none';
-      if (s && !s.alive) $('respawn').textContent = (s.respawn / 60).toFixed(1);
+      if (s && !s.alive) {
+        const me = net.scores.get(net.id), out = !!me?.out;
+        $('respawn').textContent = (s.respawn / 60).toFixed(1);
+        $('respline').style.display = out ? 'none' : '';
+        $('spareline').textContent = out ? '남은 예비 기체가 없습니다 · 라운드가 끝날 때까지 관전' : `예비 기체 ${me?.lives ?? 0}대 남음 · 잔해를 회수하면 +1`;
+        $('dead').classList.toggle('outall', out);
+      }
       const pingLabel = local ? `${net.rtt.toFixed(0)}ms (시뮬 ${preset})` : `${net.rtt.toFixed(0)}ms`;
       $('stats').textContent = `FPS ${fps.toFixed(0)} · 핑 ${pingLabel} ±${net.rttJitter.toFixed(0)} · 보간 ${(net.interpDelay * TICK_MS).toFixed(0)}ms · 예측보정 ${net.stats.corrections} · 해상도 ${r.pixelRatio.toFixed(1)}x · 화면 ${Math.round(1000 / refreshMs())}Hz`;
       if (input.keys.has('Tab')) showBoard(); else $('board').style.display = 'none';

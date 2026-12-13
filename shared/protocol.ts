@@ -3,7 +3,7 @@ import { Input } from './physics';
 export const C_INPUT = 1, C_PING = 2, C_HELLO = 3;
 export const S_WELCOME = 10, S_SNAP = 11, S_PONG = 12, S_ROSTER = 13;
 /** EV_HIT: a=shooter b=victim c=hit bits (HIT_*). EV_KILL (explosion): a=killer b=victim c=1 if the freeze came from a headshot. EV_BREAK: a=player broke out of hardened foam. */
-export const EV_HIT = 1, EV_KILL = 2, EV_BREAK = 3;
+export const EV_HIT = 1, EV_KILL = 2, EV_BREAK = 3, EV_PICKUP = 4; // EV_PICKUP: a=player b=scrap id
 export const HIT_HEAD = 1, HIT_HARDEN = 16;
 export const hitStacks = (c: number) => (c >> 1) & 7;
 /** packed remote foam byte (PlayerSnap.foam) */
@@ -76,9 +76,10 @@ export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
 }
 
 export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; alive: boolean; respawn: number; }
-export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; }
+export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; lives: number; out: boolean; }
 export interface GameEvent { type: number; a: number; b: number; c: number; }
-export interface Snapshot { score: [number, number]; winner: number; roundTimer: number; tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
+export interface Scrap { id: number; x: number; y: number; z: number; }
+export interface Snapshot { scraps?: Scrap[]; score: [number, number]; winner: number; roundTimer: number; tick: number; ack: number; self: SelfSnap; players: PlayerSnap[]; events: GameEvent[]; }
 export interface RosterEntry { id: number; bot: boolean; team: number; name: string; }
 
 export function encodeSnapshot(s: Snapshot): ArrayBuffer {
@@ -91,8 +92,11 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.foam).u8(p.ft)
-      .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0) | (p.team ? 4 : 0)).u16(p.kills).u16(p.deaths);
+      .u8((p.alive ? 1 : 0) | (p.fired ? 2 : 0) | (p.team ? 4 : 0) | (p.out ? 8 : 0)).u16(p.kills).u16(p.deaths).u8(p.lives);
   }
+  // scrap piles: only when the list changed (plus a periodic refresh), 7 bytes each
+  if (s.scraps) { w.u8(1).u8(s.scraps.length); for (const c of s.scraps) w.u8(c.id).i16(Math.round(c.x * 50)).i16(Math.round(c.y * 50)).i16(Math.round(c.z * 50)); }
+  else w.u8(0);
   w.u8(s.events.length);
   for (const e of s.events) w.u8(e.type).u8(e.a).u8(e.b).u8(e.c);
   return w.finish();
@@ -127,12 +131,14 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
     const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), fireCd, ammo, reload, foam, hard, frozen, foamT, respawn };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
-      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16();
-      players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, foam, ft, alive: !!(f & 1), fired: !!(f & 2), kills, deaths });
+      const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u8();
+      players.push({ team: f & 4 ? 1 : 0, id, x: px, y: py, z: pz, yaw, pitch, foam, ft, alive: !!(f & 1), fired: !!(f & 2), kills, deaths, lives, out: !!(f & 8) });
     }
+    let scraps: Scrap[] | undefined;
+    if (r.u8()) { scraps = []; const nc = r.u8(); for (let k = 0; k < nc; k++) scraps.push({ id: r.u8(), x: r.i16() / 50, y: r.i16() / 50, z: r.i16() / 50 }); }
     const ne = r.u8(); const events: GameEvent[] = [];
     for (let k = 0; k < ne; k++) events.push({ type: r.u8(), a: r.u8(), b: r.u8(), c: r.u8() });
-    return { t, snap: { score, winner, roundTimer, tick, ack, self, players, events } };
+    return { t, snap: { scraps, score, winner, roundTimer, tick, ack, self, players, events } };
   }
   return null;
 }

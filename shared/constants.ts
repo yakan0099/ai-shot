@@ -44,3 +44,10 @@ export const RELOAD_TICKS = 96; // 1.6s
 
 /** horizontal push (m/s) given to a player who is hit, along the bullet direction: a small stagger, about 13cm on the ground */
 export const KNOCKBACK = 1.2;
+
+/** spare robots per player each round; a destroyed robot with none left is out until the next round */
+export const LIVES = 5;
+export const MAX_LIVES = 9;
+/** wrecks dropped where a robot was destroyed; walking over one recovers parts for +1 spare robot */
+export const SCRAP_PICK_R = 1.3;
+export const MAX_SCRAPS = 16;

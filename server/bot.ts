@@ -83,7 +83,11 @@ export class BotBrain {
       buttons |= this.strafe > 0 ? BTN.RIGHT : BTN.LEFT;
       if (Math.hypot(dx, dz) > 18) buttons |= BTN.FWD;
     } else {
-      if (--this.wanderT <= 0 || Math.hypot(this.wx - s.x, this.wz - s.z) < 2) {
+      // nothing to shoot: go and recover the nearest wreck (+1 spare robot)
+      let sc: { x: number; z: number } | null = null, sd = 30;
+      if (p.lives < 9) for (const c of g.scraps) { const d = Math.hypot(c.x - s.x, c.z - s.z); if (d < sd) { sd = d; sc = c; } }
+      if (sc) { this.wx = sc.x; this.wz = sc.z; this.wanderT = 60; }
+      else if (--this.wanderT <= 0 || Math.hypot(this.wx - s.x, this.wz - s.z) < 2) {
         this.wx = (Math.random() * 2 - 1) * (MAP_HALF - 4); this.wz = (Math.random() * 2 - 1) * (MAP_HALF - 4); this.wanderT = 400;
       }
       const want = Math.atan2(-(this.wx - s.x), -(this.wz - s.z));
