@@ -62,6 +62,17 @@ function servo(dest: AudioNode, t: number, f0: number, f1: number, dur: number, 
   bp.connect(g).connect(dest);
   for (const k of [1, 1.007]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * k, t); o.frequency.linearRampToValueAtTime(f1 * k, t + dur); o.connect(bp); o.start(t); o.stop(t + dur + 0.02); }
 }
+/** mechanical relay / latch: a dry clack with a short metallic body (the 'confirm' sound of this world: no musical notes) */
+function relay(dest: AudioNode, t: number, vol: number, f = 1800) {
+  vol *= 2.2; noise(dest, t, 0.018, vol, 'bandpass', f, 3); noise(dest, t + 0.004, 0.05, vol * 0.4, 'bandpass', f * 0.45, 2); clang(dest, t, f * 0.5, 0.05, vol * 0.12);
+}
+/** cinematic low horn (two detuned saws a fifth apart + sub, opened by a sweeping low-pass): round start/end stings */
+function horn(dest: AudioNode, t: number, f: number, dur: number, vol: number, fall = false) {
+  const c = ctx!, lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 3; lp.frequency.setValueAtTime(fall ? 1400 : 200, t); lp.frequency.exponentialRampToValueAtTime(fall ? 150 : 1300, t + dur * 0.8);
+  const g = c.createGain(); g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.25, dur * 0.3)); g.gain.setValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  lp.connect(g).connect(dest);
+  for (const [k, ty] of [[1, 'sawtooth'], [1.006, 'sawtooth'], [1.5, 'sawtooth'], [0.5, 'sine']] as [number, OscillatorType][]) { const o = c.createOscillator(); o.type = ty; o.frequency.setValueAtTime(f * k, t); if (fall) o.frequency.exponentialRampToValueAtTime(f * k * 0.7, t + dur); o.connect(lp); o.start(t); o.stop(t + dur + 0.02); }
+}
 /** hydraulic hiss: pressurised air bleeding off (soft attack, airy) */
 function hiss(dest: AudioNode, t: number, dur: number, vol: number, f = 4200) {
   const c = ctx!, s = c.createBufferSource(); s.buffer = noiseBuf; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = f;
@@ -96,13 +107,14 @@ export function sfxShot(dist = 0, pan = 0) {
   noise(lp, t + 0.02, 0.32, 0.1 * vol, 'lowpass', 700);      // tail
   if (dist === 0) { clang(o, t + 0.055, 1250, 0.05, 0.07); noise(o, t + 0.055, 0.02, 0.22, 'bandpass', 3800, 4); servo(o, t + 0.07, 520, 760, 0.07, 0.02); } // cycling action
 }
-/** foam splat on a robot. stacks 1..5: the confirm note climbs with every stack so you can hear the count */
+/** foam round smacking into a robot: wet heavy slap on armour. More stacks = denser, heavier hit (felt, not a note).
+ *  Headshot: the round cracks against the helmet plate. */
 export function sfxFoamHit(stacks: number, head: boolean, pan = 0, vol = 1) {
-  if (!ctx) return; const t = ctx.currentTime; const o = out(pan);
-  noise(o, t, 0.07, 0.5 * vol, 'bandpass', 900, 1.4); tone(o, t, 260, 90, 0.08, 0.4 * vol); // wet splat
-  const f = [520, 620, 740, 880, 1050][Math.max(0, Math.min(4, stacks - 1))];
-  tone(o, t + 0.01, f, f * 1.5, 0.1, 0.22 * vol, 'triangle');      // swelling "bloop"
-  if (head) { tone(o, t, 1900, 1800, 0.14, 0.3 * vol, 'triangle'); tone(o, t + 0.05, 2700, 2600, 0.2, 0.22 * vol, 'sine'); }
+  if (!ctx) return; const t = ctx.currentTime; const o = out(pan, 0.12), h = heavy(pan); const k = Math.max(1, Math.min(5, stacks));
+  noise(o, t, 0.07, 0.5 * vol, 'bandpass', 800, 1.2); tone(h, t, 150, 55, 0.1, (0.3 + 0.06 * k) * vol); // wet slap + body
+  clang(o, t + 0.003, 230 + 20 * k, 0.12, 0.05 * vol);                                                   // armour under the foam
+  noise(o, t + 0.02, 0.05 + 0.02 * k, (0.08 + 0.03 * k) * vol, 'lowpass', 500 + 120 * k);               // foam expanding (grows with stacks)
+  if (head) { noise(o, t, 0.03, 0.6 * vol, 'highpass', 3000); clang(o, t, 1050, 0.22, 0.16 * vol); tone(h, t, 110, 45, 0.14, 0.4 * vol); }
 }
 /** foam setting: crackle and a rising creak over ~1s (positioned) */
 export function sfxHarden(dist = 0, pan = 0) {
@@ -111,8 +123,8 @@ export function sfxHarden(dist = 0, pan = 0) {
   for (let i = 0; i < 14; i++) noise(o, t + i * 0.065 + Math.random() * 0.03, 0.03, (0.18 + i * 0.02) * v, 'highpass', 2500 + Math.random() * 3000);
   tone(o, t + 0.98, 90, 60, 0.18, 0.5 * v); noise(o, t + 0.98, 0.12, 0.4 * v, 'lowpass', 600); // set: heavy clunk
 }
-/** I can break out now: bright ping */
-export function sfxBreakReady() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 1320, 1320, 0.18, 0.2, 'triangle'); tone(o, t + 0.1, 1760, 1760, 0.3, 0.18, 'triangle'); }
+/** I can break out now: restraint latch releases (clack + pressure bleed) */
+export function sfxBreakReady() { if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.1); relay(o, t, 0.5, 2200); hiss(o, t + 0.03, 0.3, 0.12, 3500); servo(o, t + 0.05, 300, 480, 0.18, 0.03); }
 /** breaking out of set foam: crunchy shatter (positioned) */
 export function sfxBreak(dist = 0, pan = 0) {
   if (!ctx) return; const t = ctx.currentTime, o = out(pan); const v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 40);
@@ -133,27 +145,26 @@ export function sfxExplode(dist = 0, pan = 0, confirm = false) {
   clang(lp, t + 0.01, 95, 0.6, 0.2 * v);               // the chassis tears
   for (let i = 0; i < 4; i++) clang(lp, t + 0.18 + i * 0.12 + Math.random() * 0.08, 500 + Math.random() * 1300, 0.18, 0.07 * v); // plates landing
   noise(lp, t + 0.12, 0.7, 0.22 * v, 'bandpass', 2500, 2); // debris rattle
-  if (confirm) { const c = out(0); tone(c, t + 0.05, 880, 880, 0.1, 0.18, 'triangle'); tone(c, t + 0.13, 1320, 1320, 0.25, 0.18, 'triangle'); }
+  if (confirm) { const c = out(0); relay(c, t + 0.06, 0.45, 1500); tone(heavy(0), t + 0.06, 90, 50, 0.12, 0.35); } // kill confirm: a dry relay thunk, no chime
 }
-/** immobilized: low warning drone pulse (danger: one more hit detonates you) */
-export function sfxLockedPulse() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 70, 55, 0.25, 0.45); tone(o, t, 620, 600, 0.08, 0.05, 'square'); }
-/** my robot destroyed: explosion, then the remote link drops (static + falling tone) */
+/** immobilized: low warning throb (danger: one more hit detonates you), a muffled alarm, not a beep */
+export function sfxLockedPulse() { if (!ctx) return; const t = ctx.currentTime, o = out(0), h = heavy(0); tone(h, t, 70, 55, 0.25, 0.45); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(o); tone(lp, t, 310, 290, 0.16, 0.05, 'sawtooth'); }
+/** my robot destroyed: explosion, then the remote link drops (radio static bursts + carrier noise collapsing) */
 export function sfxSignalLost() {
   if (!ctx) return; sfxExplode(0, 0); const t = ctx.currentTime + 0.25, o = out(0);
   for (let i = 0; i < 5; i++) noise(o, t + i * 0.11, 0.07 + Math.random() * 0.05, 0.25, 'bandpass', 1800 + Math.random() * 2500, 0.6);
   noise(o, t + 0.6, 1.0, 0.18, 'highpass', 3000);
-  tone(o, t + 0.1, 900, 120, 1.2, 0.12, 'sine');
+  const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 4; f.frequency.setValueAtTime(1600, t); f.frequency.exponentialRampToValueAtTime(150, t + 1.2);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.3); s.connect(f).connect(g).connect(o); s.start(t); s.stop(t + 1.35);
 }
 export function sfxHit(head: boolean) {
-  if (!ctx) return; const t = ctx.currentTime; const o = out(0);
-  // impact "thwack" + confirm tick
-  tone(o, t, 220, 70, 0.09, 0.45); noise(o, t, 0.06, 0.35, 'bandpass', 1600, 1.5);
-  if (head) { tone(o, t, 1900, 1800, 0.14, 0.3, 'triangle'); tone(o, t + 0.05, 2700, 2600, 0.2, 0.22, 'sine'); }
-  else tone(o, t + 0.01, 1250, 1100, 0.07, 0.28, 'triangle');
+  if (!ctx) return; const t = ctx.currentTime; const o = out(0, 0.08);
+  tone(heavy(0), t, 180, 65, 0.09, 0.4); noise(o, t, 0.05, 0.35, 'bandpass', 1500, 1.4); // impact
+  if (head) clang(o, t, 1050, 0.2, 0.15); else relay(o, t + 0.01, 0.3, 2000);           // helmet crack / hit-confirm tick
 }
 export function sfxKill() {
-  if (!ctx) return; const t = ctx.currentTime; const o = out(0);
-  tone(o, t, 660, 660, 0.09, 0.2, 'triangle'); tone(o, t + 0.08, 990, 990, 0.16, 0.2, 'triangle');
+  if (!ctx) return; const t = ctx.currentTime; const o = out(0, 0.1);
+  relay(o, t, 0.45, 1400); tone(heavy(0), t, 100, 45, 0.18, 0.4); relay(o, t + 0.09, 0.35, 2100); // double relay: target down
 }
 export function sfxHurt() {
   if (!ctx) return; const t = ctx.currentTime; const o = out(0, 0.1), h = heavy(0);
@@ -211,7 +222,7 @@ export function sfxHeadshotKill() {
   if (ctx) {
     const t = ctx.currentTime; const o = out(0);
     tone(o, t, 110, 38, 0.32, 0.9); noise(o, t, 0.05, 0.7, 'highpass', 2500); noise(o, t, 0.14, 0.6, 'lowpass', 700); // punch + crack
-    tone(o, t + 0.02, 1320, 1320, 0.55, 0.16, 'sine'); tone(o, t + 0.02, 1980, 1980, 0.4, 0.09, 'sine');
+    clang(o, t + 0.01, 980, 0.45, 0.14); relay(o, t + 0.12, 0.35, 1600); // helmet plate rings, confirm thunk
   }
   if (!vol.voice) return;
   if (ctx && voiceBuf && voiceBus) { const src = ctx.createBufferSource(); src.buffer = voiceBuf; src.connect(voiceBus); src.start(ctx.currentTime + 0.03); return; }
@@ -224,14 +235,13 @@ export function sfxHeadshotKill() {
   } catch { /* no speech support: sound effect only */ }
 }
 
-/** own death: heavy hit, falling drone and two slow heartbeats */
+/** own death: heavy hit, then the frame powers down (reactor whine falling, servos going slack, electrical crackle) */
 export function sfxDeath() {
-  if (!ctx) return; const t = ctx.currentTime; const o = out(0);
-  noise(o, t, 0.25, 0.6, 'lowpass', 400); tone(o, t, 70, 30, 0.6, 0.8);
-  tone(o, t + 0.05, 220, 55, 1.6, 0.25, 'sawtooth');
-  for (const k of [0.75, 1.45]) { tone(o, t + k, 60, 40, 0.12, 0.7); tone(o, t + k + 0.16, 55, 38, 0.12, 0.5); }
+  if (!ctx) return; const t = ctx.currentTime; const o = out(0, 0.25), h = heavy(0, 0.2);
+  noise(o, t, 0.25, 0.6, 'lowpass', 400); tone(h, t, 70, 28, 0.7, 0.8); clang(o, t, 120, 0.6, 0.18);
+  tone(o, t + 0.05, 220, 45, 1.6, 0.22, 'sawtooth'); servo(o, t + 0.2, 500, 90, 1.2, 0.05);
+  for (let i = 0; i < 6; i++) noise(o, t + 0.4 + i * 0.17 + Math.random() * 0.08, 0.03, 0.15, 'highpass', 3500 + Math.random() * 3000);
 }
-
 // ---- interaction sounds ----
 // ---- interaction sounds ----
 /** jump: hydraulic legs fire (servo surge + pressure release) */
@@ -243,16 +253,17 @@ export function sfxLand(hard: number) {
   clang(o, t + 0.005, 110, 0.35, 0.16 * k); clang(o, t + 0.02, 190, 0.22, 0.08 * k);
   hiss(o, t + 0.06, 0.32, 0.08 * k, 2800); servo(o, t + 0.08, 340, 200, 0.22, 0.035 * k);
 }
-export function sfxScope(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0.15); noise(o, t, 0.05, 0.25, 'bandpass', on ? 3200 : 2200, 4); tone(o, t, on ? 900 : 700, on ? 1300 : 500, 0.06, 0.05, 'triangle'); }
+export function sfxScope(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0.15); servo(o, t, on ? 700 : 900, on ? 1000 : 600, 0.08, 0.02); relay(o, t + 0.06, 0.18, on ? 3200 : 2400); }
+/** menu / button sounds: armoured switch gear (toggle clacks, a hatch servo for menus), no tones */
 export function sfxUi(kind: 'click' | 'hover' | 'open' | 'close' = 'click') {
   if (!ctx) return; const t = ctx.currentTime, o = out(0);
-  if (kind === 'hover') tone(o, t, 1500, 1500, 0.03, 0.04, 'sine');
-  else if (kind === 'open') { tone(o, t, 500, 800, 0.1, 0.12, 'triangle'); tone(o, t + 0.06, 800, 1100, 0.1, 0.08, 'triangle'); }
-  else if (kind === 'close') { tone(o, t, 900, 600, 0.1, 0.1, 'triangle'); }
-  else { tone(o, t, 1100, 900, 0.05, 0.12, 'square'); noise(o, t, 0.02, 0.1, 'highpass', 4000); }
+  if (kind === 'hover') noise(o, t, 0.012, 0.08, 'bandpass', 4200, 4);
+  else if (kind === 'open') { servo(o, t, 260, 420, 0.14, 0.03); relay(o, t + 0.12, 0.3, 1700); hiss(o, t + 0.13, 0.15, 0.05); }
+  else if (kind === 'close') { servo(o, t, 420, 260, 0.12, 0.03); relay(o, t + 0.1, 0.3, 1400); }
+  else relay(o, t, 0.32, 2300);
 }
-export function sfxRespawn() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 300, 600, 0.25, 0.12, 'sine'); tone(o, t + 0.08, 450, 900, 0.25, 0.1, 'sine'); noise(o, t, 0.3, 0.12, 'highpass', 3000); }
-export function sfxReloadDone() { if (!ctx) return; const t = ctx.currentTime, o = out(0.2); noise(o, t, 0.05, 0.5, 'bandpass', 2600, 3); tone(o, t + 0.03, 1600, 1600, 0.05, 0.08, 'square'); }
+export function sfxRespawn() { if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.15); tone(heavy(0), t, 40, 70, 0.5, 0.2); servo(o, t, 120, 380, 0.45, 0.04); hiss(o, t + 0.3, 0.3, 0.08, 3000); relay(o, t + 0.42, 0.35, 1600); }
+export function sfxReloadDone() { if (!ctx) return; const t = ctx.currentTime, o = out(0.2, 0.05); relay(o, t, 0.45, 2600); clang(o, t + 0.01, 700, 0.1, 0.05); }
 /** bullet hitting a surface (own shots) */
 /** shot hitting a surface (own shots): a dull slap, or a ringing ping off steel */
 export function sfxImpact(dist: number, metal = false) {
@@ -268,32 +279,36 @@ export function sfxWhiz(pan: number) {
   const g = ctx.createGain(); g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.17);
   s.connect(f).connect(g).connect(o); s.start(t); s.stop(t + 0.2);
 }
-export function sfxHeartbeat() { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, 65, 45, 0.11, 0.55); tone(o, t + 0.17, 60, 42, 0.11, 0.4); }
-export function sfxStreak(n: number) { if (!ctx) return; const t = ctx.currentTime, o = out(0); for (let i = 0; i < Math.min(5, n); i++) tone(o, t + i * 0.07, 700 + i * 150, 700 + i * 150, 0.09, 0.12, 'triangle'); }
-export function sfxWin() { if (!ctx) return; const t = ctx.currentTime, o = out(0); [523, 659, 784, 1047].forEach((f, i) => tone(o, t + i * 0.12, f, f, 0.35, 0.18, 'triangle')); }
-export function sfxLose() { if (!ctx) return; const t = ctx.currentTime, o = out(0); [392, 330, 262].forEach((f, i) => tone(o, t + i * 0.18, f, f * 0.98, 0.45, 0.16, 'sawtooth')); }
+/** low-integrity warning: a slow hydraulic pressure throb (robots have no heartbeat) */
+export function sfxHeartbeat() { if (!ctx) return; const t = ctx.currentTime, h = heavy(0); tone(h, t, 62, 44, 0.14, 0.32); tone(h, t + 0.19, 58, 42, 0.12, 0.22); hiss(out(0), t + 0.05, 0.12, 0.03, 2500); }
+/** kill streak: one heavy relay thunk per kill in the streak (max 5), no melody */
+export function sfxStreak(n: number) { if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.15); for (let i = 0; i < Math.min(5, n); i++) { relay(o, t + i * 0.085, 0.38, 1300 + i * 120); tone(heavy(0), t + i * 0.085, 95, 50, 0.1, 0.25); } }
+/** round won: a rising low horn swell over a heavy impact */
+export function sfxWin() { if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.4); tone(heavy(0, 0.3), t, 70, 30, 0.8, 0.7); clang(o, t, 90, 1.0, 0.15); horn(o, t + 0.05, 73.4, 2.4, 0.18); }
+/** round lost: the horn falls away and the power drains */
+export function sfxLose() { if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.4); horn(o, t, 65.4, 2.4, 0.17, true); servo(o, t + 0.2, 380, 70, 1.6, 0.04); }
 export function sfxWhoosh() { if (!ctx) return; const t = ctx.currentTime, o = out(0); const s = ctx.createBufferSource(); s.buffer = noiseBuf; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3000, t + 0.4); const g = ctx.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.45, t + 0.25); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5); s.connect(f).connect(g).connect(o); s.start(t); s.stop(t + 0.55); }
 /** someone else's footstep, positioned */
 /** someone else's footstep, positioned: the same heavy stomp, darker and quieter with distance (heard to 30 m) */
 export function sfxStepAt(dist: number, pan: number) { if (!ctx || dist > 30) return; const f = dist / 30; stomp(ctx.currentTime, pan, (1 - f) * 0.32, f); }
-export function sfxCountdown(final: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); tone(o, t, final ? 1320 : 880, final ? 1320 : 880, final ? 0.4 : 0.12, 0.15, 'square'); }
-/** recovered a wreck: parts click into place, rising chime (positioned for others) */
+export function sfxCountdown(final: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.25); if (final) { tone(heavy(0, 0.3), t, 80, 35, 0.5, 0.7); clang(o, t, 110, 0.6, 0.15); horn(o, t, 98, 0.9, 0.14); } else { relay(o, t, 0.4, 1200); tone(heavy(0), t, 90, 60, 0.08, 0.3); } }
+/** recovered a wreck: parts clatter in, clamp lock thunk, pressure seal (positioned for others) */
 export function sfxPickup(dist = 0, pan = 0) {
-  if (!ctx) return; const t = ctx.currentTime, o = out(pan); const v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 35);
-  for (let i = 0; i < 3; i++) noise(o, t + i * 0.05, 0.04, 0.3 * v, 'bandpass', 2200 + i * 600, 4);
-  [660, 880, 1320].forEach((f, i) => tone(o, t + 0.08 + i * 0.07, f, f, 0.16, 0.16 * v, 'triangle'));
+  if (!ctx) return; const t = ctx.currentTime, o = out(pan, 0.15); const v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 35);
+  for (let i = 0; i < 4; i++) clang(o, t + i * 0.045 + Math.random() * 0.02, 600 + Math.random() * 900, 0.1, 0.06 * v);
+  relay(o, t + 0.2, 0.4 * v, 1500); tone(heavy(pan), t + 0.2, 120, 55, 0.14, 0.4 * v); hiss(o, t + 0.24, 0.2, 0.06 * v);
 }
-/** grenade throw: pin click + whoosh */
-export function sfxThrow() { if (!ctx) return; const t = ctx.currentTime, o = out(0.1); tone(o, t, 2400, 2200, 0.03, 0.12, 'square'); noise(o, t + 0.05, 0.22, 0.3, 'bandpass', 900, 1.2); }
+/** grenade throw: pin and spoon clack + whoosh */
+export function sfxThrow() { if (!ctx) return; const t = ctx.currentTime, o = out(0.1); relay(o, t, 0.25, 3000); clang(o, t + 0.02, 1700, 0.06, 0.04); noise(o, t + 0.05, 0.22, 0.3, 'bandpass', 900, 1.2); }
 /** grenade burst: wet foam blast (a fat whump + hiss), not a fireball */
 export function sfxNadeBurst(dist = 0, pan = 0) {
   if (!ctx) return; const t = ctx.currentTime + Math.min(0.15, dist / 340), o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.12, 1 - dist / 60);
-  tone(o, t, 140, 45, 0.4, 0.9 * v); noise(o, t, 0.5, 0.6 * v, 'lowpass', 900); noise(o, t + 0.05, 0.8, 0.3 * v, 'bandpass', 3200, 0.8); tone(o, t + 0.05, 600, 300, 0.25, 0.12 * v, 'triangle');
+  tone(heavy(pan * 0.5, 0.25), t, 120, 35, 0.45, 0.9 * v); noise(o, t, 0.5, 0.6 * v, 'lowpass', 900); noise(o, t + 0.05, 0.8, 0.3 * v, 'bandpass', 3200, 0.8); hiss(o, t + 0.08, 0.6, 0.12 * v, 2500);
 }
 /** drone slams into a robot: impact clang + short blast */
 export function sfxRam(dist = 0, pan = 0) {
   if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.15, 1 - dist / 60);
-  tone(o, t, 520, 180, 0.12, 0.5 * v, 'square'); noise(o, t, 0.08, 0.6 * v, 'highpass', 2500); sfxExplode(dist, pan);
+  clang(o, t, 200, 0.4, 0.25 * v); noise(o, t, 0.08, 0.6 * v, 'highpass', 2500); sfxExplode(dist, pan);
 }
 /** drone shot down: rotors wind down */
 export function sfxDroneDown(dist = 0, pan = 0) { if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7); const v = dist === 0 ? 1 : Math.max(0.15, 1 - dist / 50); tone(o, t, 420, 60, 0.9, 0.25 * v, 'sawtooth'); noise(o, t, 0.15, 0.3 * v, 'bandpass', 1800, 1.5); }
@@ -320,14 +335,14 @@ export function sfxDeploy(c: 'clank' | 'power' | 'hatch' | 'drop' | 'retro' | 's
   if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.25);
   switch (c) {
     case 'clank': { clang(o, t, 300 + Math.random() * 200, 0.3, 0.14); noise(o, t, 0.06, 0.3, 'bandpass', 2600, 3); servo(o, t + 0.03, 260, 420, 0.14, 0.025); tone(heavy(0), t, 120, 70, 0.12, 0.3); break; }
-    case 'power': tone(o, t, 180, 820, 0.3, 0.09, 'sawtooth'); tone(o, t + 0.05, 420, 1250, 0.22, 0.06, 'sine'); tone(heavy(0), t, 45, 60, 0.5, 0.35); break;
-    case 'hatch': tone(o, t, 880, 880, 0.08, 0.08, 'square'); tone(o, t + 0.1, 660, 660, 0.08, 0.08, 'square'); hiss(o, t, 0.5, 0.2, 2500); servo(o, t + 0.05, 160, 110, 0.5, 0.04); clang(o, t + 0.5, 140, 0.5, 0.16); break;
+    case 'power': servo(o, t, 120, 520, 0.35, 0.05); hiss(o, t + 0.1, 0.25, 0.05, 4000); tone(heavy(0), t, 45, 60, 0.5, 0.35); break;
+    case 'hatch': relay(o, t, 0.35, 1600); relay(o, t + 0.1, 0.3, 1200); hiss(o, t, 0.5, 0.2, 2500); servo(o, t + 0.05, 160, 110, 0.5, 0.04); clang(o, t + 0.5, 140, 0.5, 0.16); break;
     case 'drop': noise(o, t, 0.95, 0.4, 'bandpass', 700, 0.6); noise(o, t + 0.1, 0.8, 0.25, 'lowpass', 300); tone(heavy(0), t, 55, 40, 0.9, 0.25); break;
     case 'retro': noise(o, t, 0.25, 0.5, 'lowpass', 900); tone(heavy(0), t, 90, 45, 0.25, 0.5, 'sawtooth'); hiss(o, t, 0.22, 0.15, 2000); break;
-    case 'weld': noise(o, t, 0.28, 0.22, 'highpass', 4200); noise(o, t, 0.08, 0.3, 'bandpass', 2200, 3); tone(o, t, 1800, 1400, 0.06, 0.04, 'square'); break;
+    case 'weld': noise(o, t, 0.28, 0.22, 'highpass', 4200); noise(o, t, 0.08, 0.3, 'bandpass', 2200, 3); for (let i = 0; i < 4; i++) noise(o, t + Math.random() * 0.25, 0.012, 0.2, 'highpass', 5000); break;
     case 'lights': for (let i = 0; i < 4; i++) { noise(o, t + i * 0.09, 0.06, 0.18, 'bandpass', 900 + i * 250, 4); clang(o, t + i * 0.09, 700 + i * 120, 0.12, 0.04); } tone(o, t, 60, 60, 0.6, 0.08, 'sawtooth'); break;
-    case 'count': tone(o, t, 990, 990, 0.12, 0.12, 'square'); break;
-    case 'check': tone(o, t, 700, 1400, 0.12, 0.07, 'sine'); tone(o, t + 0.15, 900, 1800, 0.12, 0.06, 'sine'); break;
+    case 'count': relay(o, t, 0.4, 1300); tone(heavy(0), t, 90, 60, 0.08, 0.25); break;
+    case 'check': servo(o, t, 300, 600, 0.12, 0.03); relay(o, t + 0.12, 0.3, 2400); break;
     case 'spin': servo(o, t, 140, 520, 0.4, 0.06); for (let i = 0; i < 5; i++) noise(o, t + i * 0.07, 0.025, 0.15, 'bandpass', 2400 + i * 300, 5); break;
     case 'land': { // touchdown: a massive saturated impact, the frame ringing, dust, pistons absorbing the load
       const h = heavy(0, 0.3), b = out(0, 0.45);
@@ -352,15 +367,14 @@ export function sfxBuild(dist = 0, pan = 0) {
 export function sfxBuilt(dist = 0, pan = 0) {
   if (!ctx) return; const t = ctx.currentTime, o = out(pan * 0.7, 0.25), v = dist === 0 ? 1 : Math.max(0.1, 1 - dist / 40);
   tone(heavy(pan * 0.5), t, 100, 45, 0.25, 0.6 * v); clang(o, t, 180, 0.4, 0.14 * v); hiss(o, t + 0.04, 0.35, 0.1 * v, 2600);
-  [523, 784, 1047].forEach((f, i) => tone(o, t + 0.12 + i * 0.07, f, f, 0.22, 0.12 * v, 'triangle'));
+  servo(o, t + 0.1, 150, 460, 0.35, 0.04 * v); relay(o, t + 0.42, 0.35 * v, 1600);
 }
-/** drone target lock: two rising beeps; unlock: one low beep */
-export function sfxLock(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); if (on) { tone(o, t, 1400, 1400, 0.06, 0.14, 'square'); tone(o, t + 0.08, 2100, 2100, 0.1, 0.14, 'square'); } else tone(o, t, 700, 500, 0.12, 0.1, 'square'); }
-/** my wreck recovery (+1 spare): parts clatter in, a deep lock-in thump and a bright rising confirm */
+/** drone target lock: seeker servo snaps on with two dry ticks; unlock: one slack tick */
+export function sfxLock(on: boolean) { if (!ctx) return; const t = ctx.currentTime, o = out(0); if (on) { servo(o, t, 600, 1100, 0.07, 0.025); relay(o, t + 0.06, 0.3, 3200); relay(o, t + 0.12, 0.3, 3600); } else relay(o, t, 0.25, 1500); }
+/** my wreck recovery (+1 spare): parts clatter in, the clamps lock with a deep thump, the new frame powers up */
 export function sfxSpareUp() {
-  if (!ctx) return; const t = ctx.currentTime, o = out(0);
-  for (let i = 0; i < 6; i++) noise(o, t + i * 0.035, 0.035, 0.35, 'bandpass', 1800 + Math.random() * 2400, 5);
-  tone(o, t + 0.22, 160, 60, 0.22, 0.7); noise(o, t + 0.22, 0.1, 0.4, 'lowpass', 700);
-  [784, 988, 1175, 1568].forEach((f, i) => tone(o, t + 0.3 + i * 0.06, f, f, 0.22, 0.16, 'triangle'));
-  tone(o, t + 0.3, 392, 784, 0.4, 0.08, 'sawtooth');
+  if (!ctx) return; const t = ctx.currentTime, o = out(0, 0.2);
+  for (let i = 0; i < 6; i++) clang(o, t + i * 0.035, 500 + Math.random() * 1400, 0.09, 0.06);
+  tone(heavy(0), t + 0.22, 140, 50, 0.25, 0.7); relay(o, t + 0.22, 0.5, 1300); clang(o, t + 0.22, 160, 0.4, 0.12);
+  servo(o, t + 0.3, 160, 520, 0.4, 0.045); hiss(o, t + 0.55, 0.3, 0.08, 3000);
 }

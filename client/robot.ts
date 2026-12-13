@@ -55,8 +55,8 @@ function joint(r: number, len: number, color: number, x: number, y: number, z: n
 const C = { base: 0x2b3038, panel: 0x4a515b, deep: 0x15181c, metal: 0x8b939e, joint: 0x1f2329, chrome: 0xa9b1bb };
 METAL.set(C.base, 0.85).set(C.panel, 0.75).set(C.deep, 0.6).set(C.metal, 1).set(C.joint, 0.9).set(C.chrome, 1);
 const TEAM = [0xff3b30, 0x3d9bff];        // glow strips: enemy red, my team blue
-const TEAM_PAINT = [0xb3261e, 0x1f5fcf];  // armour plates painted in the team colour: red vs blue at a glance
-METAL.set(TEAM_PAINT[0], 0.5).set(TEAM_PAINT[1], 0.5);
+const TEAM_PAINT = [0x8f1f1a, 0x1b4fb8];  // deep candy-metallic paint (sleek, not toy-bright); the glow strips carry the bright team colour  // armour plates painted in the team colour: red vs blue at a glance
+METAL.set(TEAM_PAINT[0], 0.72).set(TEAM_PAINT[1], 0.72);
 
 export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; glow: THREE.BufferGeometry; }
 /** the robot split into the modules it is assembled from (same boxes as the merged model, in robot-local positions) */
@@ -73,7 +73,12 @@ function partLists(mate: number) {
   // arm chains: shoulder -> elbow -> hand on the launcher grip / foregrip
   const shR = [0.31, 1.36, 0.0], elR = [0.33, 1.13, -0.1], haR = [0.22, 1.19, -0.33];
   const shL = [-0.31, 1.36, 0.0], elL = [-0.3, 1.14, -0.17], haL = [-0.08, 1.24, -0.47];
-  const thigh = [plate(0.17, 0.4, 0.19, paint, 0, -0.2, 0, 0, 0, 0, 0.7, 2), box(0.03, 0.24, 0.012, C.deep, 0, -0.2, -0.085), joint(0.07, 0.2, C.joint, 0, -0.01, 0)];
+  const thigh = [plate(0.17, 0.4, 0.19, LOW ? paint : C.base, 0, -0.2, 0, 0, 0, 0, 0.7, 2), box(0.03, 0.24, 0.012, C.deep, 0, -0.2, -0.085), joint(0.07, 0.2, C.joint, 0, -0.01, 0),
+    ...(LOW ? [] : [
+      plate(0.14, 0.2, 0.045, paint, 0, -0.13, -0.1, 0.06, 0, 0, 0.85, 2),                                  // layered front thigh plate (team paint)
+      plate(0.035, 0.26, 0.13, C.panel, 0.09, -0.22, 0.01, 0, 0, 0, 0.8), plate(0.035, 0.26, 0.13, C.panel, -0.09, -0.22, 0.01, 0, 0, 0, 0.8), // side armour
+      cyl(0.011, 0.26, C.chrome, 0, -0.22, 0.105, 0, 0, 8), plate(0.045, 0.06, 0.045, C.joint, 0, -0.1, 0.1), // rear hydraulic ram
+      box(0.1, 0.008, 0.012, C.deep, 0, -0.29, -0.094)])];
   const lower = [
     joint(0.06, 0.15, C.joint, 0, -0.41, 0.0),                          // knee drum
     plate(0.12, 0.1, 0.07, paint, 0, -0.41, -0.07, -0.2),               // knee cap
@@ -86,25 +91,49 @@ function partLists(mate: number) {
     plate(0.145, 0.07, 0.22, C.deep, 0, -0.765, -0.02),                    // foot
     plate(0.12, 0.045, 0.1, C.base, 0, -0.78, -0.15, 0.12),             // toe
     plate(0.08, 0.05, 0.07, C.deep, 0, -0.775, 0.1),                    // heel spur
+    ...(LOW ? [] : [
+      plate(0.04, 0.04, 0.09, C.panel, 0.04, -0.79, -0.2, 0.15), plate(0.04, 0.04, 0.09, C.panel, -0.04, -0.79, -0.2, 0.15), // split toe claws
+      plate(0.15, 0.03, 0.12, C.base, 0, -0.725, -0.04, 0, 0, 0, 1, 2),                                                     // instep armour
+      plate(0.03, 0.12, 0.08, C.panel, 0.065, -0.44, 0.01), plate(0.03, 0.12, 0.08, C.panel, -0.065, -0.44, 0.01),         // knee side guards
+      box(0.07, 0.008, 0.012, C.deep, 0, -0.62, -0.09, 0.06), box(0.07, 0.008, 0.012, C.deep, 0, -0.52, -0.093, 0.06)]),  // shin guard seams
   ];
   return {
     core: [plate(0.33, 0.13, 0.22, C.deep, 0, 0.86, 0, 0, 0, 0, 1, 2), cyl(0.075, 0.18, C.joint, 0, 0.99, 0.01, 0, 0, 12), // pelvis, slim waist
       plate(0.24, 0.05, 0.17, C.base, 0, 1.02, 0), plate(0.28, 0.05, 0.2, C.base, 0, 1.08, -0.005), plate(0.12, 0.08, 0.04, paint, 0, 0.88, -0.11), // ribbed abdomen, codpiece plate
-      joint(0.055, 0.3, C.joint, 0, 0.81, 0)],
-    chest: [plate(0.5, 0.3, 0.3, paint, 0, 1.28, 0, 0, 0, 0, 0.6, 2), plate(0.38, 0.24, 0.08, C.base, 0, 1.29, 0.13),                     // wedge chest (team colour)
-      plate(0.18, 0.13, 0.05, C.panel, 0.1, 1.31, -0.145, -0.18), plate(0.18, 0.13, 0.05, C.panel, -0.1, 1.31, -0.145, -0.18), // pectoral plates
+      joint(0.055, 0.3, C.joint, 0, 0.81, 0),
+      ...(LOW ? [] : [
+        plate(0.09, 0.17, 0.19, paint, 0.205, 0.82, 0, 0, 0, 0.16, 0.85, 2), plate(0.09, 0.17, 0.19, paint, -0.205, 0.82, 0, 0, 0, -0.16, 0.85, 2), // hip skirt plates
+        cyl(0.012, 0.17, C.chrome, 0.095, 0.98, 0.07, 0, 0, 8), cyl(0.012, 0.17, C.chrome, -0.095, 0.98, 0.07, 0, 0, 8),                         // waist hydraulics
+        plate(0.11, 0.05, 0.06, C.panel, 0, 0.94, 0.095), plate(0.12, 0.05, 0.06, C.panel, 0, 1.0, 0.1),                                           // spine segments
+        cyl(0.03, 0.06, C.joint, 0.12, 0.93, -0.085, Math.PI / 2, 0, 10), cyl(0.03, 0.06, C.joint, -0.12, 0.93, -0.085, Math.PI / 2, 0, 10)])],  // hip actuators
+    chest: [plate(0.5, 0.3, 0.3, LOW ? paint : C.base, 0, 1.28, 0, 0, 0, 0, 0.6, 2), plate(0.38, 0.24, 0.08, C.base, 0, 1.29, 0.13),                     // wedge chest (team colour)
+      plate(0.18, 0.13, 0.05, paint, 0.1, 1.31, -0.145, -0.18, 0, 0, 1, 2), plate(0.18, 0.13, 0.05, paint, -0.1, 1.31, -0.145, -0.18, 0, 0, 1, 2), // pectoral plates (team paint)
       plate(0.3, 0.05, 0.2, C.deep, 0, 1.42, 0.01), plate(0.16, 0.06, 0.05, paint, 0, 1.17, -0.12, 0.25), // collar, sternum plate
-      cyl(0.045, 0.12, C.joint, 0, 1.47, 0, 0, 0, 10), cyl(0.012, 0.1, C.chrome, 0.04, 1.47, -0.02, 0, 0, 6), cyl(0.012, 0.1, C.chrome, -0.04, 1.47, -0.02, 0, 0, 6)], // neck + cables
-    shoulderR: [plate(0.22, 0.15, 0.29, paint, 0.33, 1.4, 0, 0, 0, -0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, 0.3, 1.32, 0), joint(0.06, 0.08, C.joint, 0.27, 1.36, 0)],
-    shoulderL: [plate(0.22, 0.15, 0.29, paint, -0.33, 1.4, 0, 0, 0, 0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, -0.3, 1.32, 0), joint(0.06, 0.08, C.joint, -0.27, 1.36, 0)],
+      cyl(0.045, 0.12, C.joint, 0, 1.47, 0, 0, 0, 10), cyl(0.012, 0.1, C.chrome, 0.04, 1.47, -0.02, 0, 0, 6), cyl(0.012, 0.1, C.chrome, -0.04, 1.47, -0.02, 0, 0, 6), // neck + cables
+      ...(LOW ? [] : [
+        ...[0, 1, 2].map(i => box(0.11, 0.011, 0.02, C.deep, 0, 1.2 + i * 0.026, -0.138 + i * 0.004, -0.25)),          // sternum vents
+        plate(0.2, 0.05, 0.05, C.base, 0.12, 1.4, -0.11, 0.1, 0, -0.12), plate(0.2, 0.05, 0.05, C.base, -0.12, 1.4, -0.11, 0.1, 0, 0.12), // collar armour
+        plate(0.07, 0.22, 0.2, C.panel, 0.235, 1.24, 0.02, 0, 0, 0.12, 0.8), plate(0.07, 0.22, 0.2, C.panel, -0.235, 1.24, 0.02, 0, 0, -0.12, 0.8), // flank plates
+        box(0.006, 0.16, 0.012, C.deep, 0.06, 1.3, -0.163, -0.18), box(0.006, 0.16, 0.012, C.deep, -0.06, 1.3, -0.163, -0.18)])], // panel seams
+    shoulderR: [plate(0.22, 0.15, 0.29, paint, 0.33, 1.4, 0, 0, 0, -0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, 0.3, 1.32, 0), joint(0.06, 0.08, C.joint, 0.27, 1.36, 0),
+      ...(LOW ? [] : [plate(0.17, 0.05, 0.24, C.base, 0.35, 1.49, 0.01, 0, 0, -0.28, 1, 2), plate(0.05, 0.12, 0.26, C.panel, 0.44, 1.35, 0, 0, 0, -0.1), box(0.006, 0.1, 0.012, C.deep, 0.33, 1.4, -0.148, 0, 0, -0.28)])],
+    shoulderL: [plate(0.22, 0.15, 0.29, paint, -0.33, 1.4, 0, 0, 0, 0.28, 1, 2), plate(0.14, 0.07, 0.2, C.deep, -0.3, 1.32, 0), joint(0.06, 0.08, C.joint, -0.27, 1.36, 0),
+      ...(LOW ? [] : [plate(0.17, 0.05, 0.24, C.base, -0.35, 1.49, 0.01, 0, 0, 0.28, 1, 2), plate(0.05, 0.12, 0.26, C.panel, -0.44, 1.35, 0, 0, 0, 0.1), box(0.006, 0.1, 0.012, C.deep, -0.33, 1.4, -0.148, 0, 0, 0.28)])],
     head: [plate(0.19, 0.22, 0.29, C.base, 0, 1.64, 0.015, 0, 0, 0, 0.8, 2),                    // long helmet (team colour)
       plate(0.16, 0.14, 0.06, C.deep, 0, 1.62, -0.135, 0.22),                                 // sloped face plate
       plate(0.1, 0.05, 0.12, C.deep, 0, 1.53, -0.06),                                        // jaw
       plate(0.035, 0.06, 0.26, paint, 0, 1.75, 0.02),                                       // crest fin
       plate(0.03, 0.1, 0.13, C.deep, 0.103, 1.63, 0.04), plate(0.03, 0.1, 0.13, C.deep, -0.103, 1.63, 0.04), // side vents
-      cyl(0.007, 0.2, C.chrome, 0.06, 1.8, 0.11, -0.2, 0, 6), cyl(0.007, 0.14, C.chrome, -0.06, 1.77, 0.12, -0.2, 0, 6)], // antennae
-    armR: [seg(shR, elR, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elR[0], elR[1], elR[2]), seg(elR, haR, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haR[0], haR[1], haR[2])],
-    armL: [seg(shL, elL, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elL[0], elL[1], elL[2]), seg(elL, haL, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haL[0], haL[1], haL[2])],
+      cyl(0.007, 0.2, C.chrome, 0.06, 1.8, 0.11, -0.2, 0, 6), cyl(0.007, 0.14, C.chrome, -0.06, 1.77, 0.12, -0.2, 0, 6), // antennae
+      ...(LOW ? [] : [
+        plate(0.035, 0.09, 0.11, C.panel, 0.085, 1.565, -0.09, 0.1, 0, -0.2), plate(0.035, 0.09, 0.11, C.panel, -0.085, 1.565, -0.09, 0.1, 0, 0.2), // cheek guards
+        cyl(0.038, 0.05, C.joint, 0.115, 1.65, 0.03, 0, Math.PI / 2, 12), cyl(0.038, 0.05, C.joint, -0.115, 1.65, 0.03, 0, Math.PI / 2, 12),          // sensor pods
+        plate(0.12, 0.05, 0.14, C.panel, 0, 1.74, 0.07, -0.15), plate(0.15, 0.12, 0.05, C.deep, 0, 1.62, 0.15, -0.1),                                // skull ridge, rear plate
+        plate(0.17, 0.025, 0.04, C.chrome, 0, 1.688, -0.152, 0.22)])],                                                                                 // visor brow
+    armR: [seg(shR, elR, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elR[0], elR[1], elR[2]), seg(elR, haR, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haR[0], haR[1], haR[2]),
+      ...(LOW ? [] : [seg([elR[0] + 0.06, elR[1] + 0.01, elR[2] - 0.02], [haR[0] + 0.055, haR[1] + 0.02, haR[2] + 0.06], 0.03, 0.1, paint, 0.8), seg([shR[0] + 0.065, shR[1] - 0.04, shR[2]], [elR[0] + 0.065, elR[1] + 0.03, elR[2]], 0.03, 0.1, C.panel, 0.85), plate(0.07, 0.07, 0.05, paint, elR[0], elR[1], elR[2] + 0.06)])],
+    armL: [seg(shL, elL, 0.12, 0.13, C.base, 0.8), joint(0.055, 0.12, C.joint, elL[0], elL[1], elL[2]), seg(elL, haL, 0.115, 0.115, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haL[0], haL[1], haL[2]),
+      ...(LOW ? [] : [seg([elL[0] - 0.06, elL[1] + 0.01, elL[2] - 0.02], [haL[0] - 0.05, haL[1] + 0.02, haL[2] + 0.06], 0.03, 0.1, paint, 0.8), seg([shL[0] - 0.065, shL[1] - 0.04, shL[2]], [elL[0] - 0.065, elL[1] + 0.03, elL[2]], 0.03, 0.1, C.panel, 0.85), plate(0.07, 0.07, 0.05, paint, elL[0], elL[1], elL[2] + 0.06)])],
     tank: [cyl(0.13, 0.34, C.metal, 0, 1.22, 0.25, 0, 0, 16), cyl(0.137, 0.03, C.deep, 0, 1.4, 0.25, 0, 0, 16), cyl(0.137, 0.03, C.deep, 0, 1.04, 0.25, 0, 0, 16),
       cyl(0.135, 0.02, C.deep, 0, 1.31, 0.25, 0, 0, 16), cyl(0.135, 0.02, C.deep, 0, 1.13, 0.25, 0, 0, 16), plate(0.12, 0.22, 0.08, C.joint, 0, 1.22, 0.12)], // foam-agent tank on the back
     launcher: [cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), plate(0.075, 0.12, 0.5, C.deep, 0.12, 1.25, -0.42), plate(0.085, 0.085, 0.24, C.panel, 0.12, 1.26, -0.66),
@@ -115,9 +144,11 @@ function partLists(mate: number) {
     legLower: lower,
     poseArm: [joint(0.06, 0.12, C.joint, 0, -0.02, 0), plate(0.1, 0.36, 0.11, C.base, 0, -0.22, 0, 0, 0, 0, 0.8), joint(0.05, 0.1, C.joint, 0, -0.43, 0), plate(0.1, 0.32, 0.1, paint, 0, -0.62, 0, 0, 0, 0, 0.8)], // straight arm from the shoulder joint
     poseFist: [plate(0.12, 0.12, 0.12, C.deep, 0, -0.84, 0)],
-    glowHead: [box(0.14, 0.024, 0.02, glowC, 0, 1.645, -0.167, 0.22), box(0.01, 0.022, 0.2, glowC, 0.097, 1.69, 0.02), box(0.01, 0.022, 0.2, glowC, -0.097, 1.69, 0.02)], // eye slit + head side lines
+    glowHead: [box(0.14, 0.024, 0.02, glowC, 0, 1.645, -0.167, 0.22), box(0.01, 0.022, 0.2, glowC, 0.097, 1.69, 0.02), box(0.01, 0.022, 0.2, glowC, -0.097, 1.69, 0.02), // eye slit + head side lines
+      ...(LOW ? [] : [cyl(0.022, 0.054, glowC, 0.116, 1.65, 0.03, 0, Math.PI / 2, 10), cyl(0.022, 0.054, glowC, -0.116, 1.65, 0.03, 0, Math.PI / 2, 10)])], // sensor pod lenses
     glowChest: [box(0.025, 0.17, 0.012, glowC, 0.15, 1.28, -0.18, -0.12), box(0.025, 0.17, 0.012, glowC, -0.15, 1.28, -0.18, -0.12), box(0.05, 0.05, 0.012, glowC, 0, 1.31, -0.175)], // chest lines + core light
-    glowShoulders: [box(0.17, 0.02, 0.012, glowC, 0.33, 1.39, -0.15), box(0.17, 0.02, 0.012, glowC, -0.33, 1.39, -0.15)],
+    glowShoulders: [box(0.17, 0.02, 0.012, glowC, 0.33, 1.39, -0.15), box(0.17, 0.02, 0.012, glowC, -0.33, 1.39, -0.15),
+      ...(LOW ? [] : [box(0.012, 0.012, 0.012, glowC, 0.44, 1.38, -0.135), box(0.012, 0.012, 0.012, glowC, -0.44, 1.38, -0.135), box(0.04, 0.012, 0.012, glowC, 0.205, 0.86, -0.098), box(0.04, 0.012, 0.012, glowC, -0.205, 0.86, -0.098), box(0.012, 0.14, 0.012, glowC, 0, 0.97, 0.13)])], // shoulder lamps, hip lights, spine line
     glowTank: [box(0.3, 0.04, 0.012, glowC, 0, 1.33, 0.385), box(0.3, 0.04, 0.012, glowC, 0, 1.1, 0.385), cyl(0.134, 0.05, 0xffd21f, 0, 1.22, 0.25, 0, 0, 16)], // back of the tank + yellow foam window
     glowLauncher: [cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12), box(0.01, 0.015, 0.3, glowC, 0.162, 1.27, -0.45)], // canister window + side strip
   };
@@ -151,7 +182,7 @@ export function robotMaterial(pbr: boolean): THREE.MeshLambertMaterial | THREE.M
 }
 function robotShader(sh: { fragmentShader: string }) {
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;\n#ifdef USE_COLOR_ALPHA\nroughnessFactor = mix(0.6, 0.22, vColor.a);\n#endif')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;\n#ifdef USE_COLOR_ALPHA\nroughnessFactor = mix(0.55, 0.16, vColor.a);\n#endif')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness;\n#ifdef USE_COLOR_ALPHA\nmetalnessFactor = mix(0.1, 0.9, vColor.a);\n#endif');
 }
 
