@@ -563,6 +563,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     const remotes = net.remotes();
     remotesNow.clear(); for (const q of remotes) remotesNow.set(q.id, q);
 
+    document.body.classList.toggle('firing', !paused && !killcam && alive0() && !net.pred.drone && !!(input.buttons() & BTN.FIRE));
     // fire-held aim assist (tracks the enemy nearest the crosshair)
     remoteSteps(remotes);
     r.setScraps(net.scraps, dt); r.setNades(net.nades);
