@@ -342,6 +342,34 @@ export class Renderer {
       m.children[0].visible = n.st.t < 24 ? (n.st.t >> 2) % 2 === 0 : (n.st.t >> 3) % 2 === 0; // blinks faster just before it bursts
     });
   }
+  // ---- grenade aim preview: dotted arc + blast area where it will burst (same simulation as the real throw) ----
+  private aimDots: THREE.InstancedMesh | null = null;
+  private aimArea: THREE.Group | null = null;
+  private aimM = new THREE.Matrix4();
+  setNadePreview(pts: number[] | null, end?: { x: number; y: number; z: number }, t = 0) {
+    if (!this.aimDots) {
+      this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe066, toneMapped: false, fog: false }), 64);
+      this.aimDots.frustumCulled = false; this.scene.add(this.aimDots);
+      const g = new THREE.Group(); g.rotation.x = -Math.PI / 2;
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd21f, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64), ringMat); ring.name = 'ring';
+      const disk = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0xffd21f, transparent: true, opacity: 0.16, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 })); disk.name = 'disk';
+      const dot = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.2, 24), ringMat); dot.name = 'dot';
+      g.add(disk, ring, dot); this.aimArea = g; this.scene.add(g);
+    }
+    const dots = this.aimDots!, area = this.aimArea!;
+    if (!pts || !end) { dots.visible = false; area.visible = false; return; }
+    const n = Math.min(64, pts.length / 3);
+    for (let i = 0; i < n; i++) { const k = 1 - 0.5 * i / n; this.aimM.makeScale(k, k, k).setPosition(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]); dots.setMatrixAt(i, this.aimM); }
+    dots.count = n; dots.instanceMatrix.needsUpdate = true; dots.visible = true;
+    // blast area drawn on the surface under the burst point: the slice of the burst sphere at that height
+    const floor = end.y + 0.05 - raycastMap([end.x, end.y + 0.05, end.z], [0, -1, 0], 20);
+    const h = Math.max(0, end.y - floor), r = Math.sqrt(Math.max(0.25, NADE_R * NADE_R - h * h));
+    area.position.set(end.x, floor + 0.04, end.z);
+    (area.getObjectByName('ring') as THREE.Mesh).scale.setScalar(r * (1 + 0.015 * Math.sin(t * 0.008)));
+    (area.getObjectByName('disk') as THREE.Mesh).scale.setScalar(r);
+    area.visible = true;
+  }
   private bursts: { m: THREE.Mesh; life: number }[] = [];
   private burstGeo = (() => { const g = new THREE.SphereGeometry(1, 20, 14); return g; })();
   /** grenade burst: a yellow foam bubble swells to the burst radius and pops, plus foam splats */
