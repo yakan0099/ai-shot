@@ -7,7 +7,7 @@
 // of programs the renderer already uses (vertex-coloured Lambert/Basic, sprites, one line material).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DEPLOY_TICKS, DRONE_EYE, EYE_HEIGHT, TICK_MS } from '../shared/constants';
+import { DEPLOY_TICKS, DROP_FALL_TICKS, DROP_HEIGHT, DRONE_EYE, EYE_HEIGHT, TICK_MS } from '../shared/constants';
 import { raycastMap } from '../shared/physics';
 import { box, cyl, droneGeo, glowMat, robotMaterial, robotParts, RobotParts } from './robot';
 import { settings } from './settings';
@@ -21,10 +21,10 @@ const HULL = 0x56606b, HULL2 = 0x6c7681, RIB = 0x30363e, STRIPE = 0x1f5fcf, HAZ_
 /** robot timeline (s), fitted to the server's drop-in length: the tail (countdown, fall, first-person touchdown)
  *  keeps its timing and the assembly takes whatever is left */
 function robotTimeline(dur: number) {
-  const land = dur - 0.12, drop = land - 1.0, hatch = drop - 0.35, ready = drop - 0.75, check = ready - 0.45;
+  const land = dur - 0.12, drop = land - DROP_FALL_TICKS * TICK_MS / 1000, hatch = drop - 0.35, ready = drop - 0.75, check = ready - 0.45;
   const inside = Math.min(1.4, dur * 0.1), assemble = inside + Math.min(0.8, dur * 0.06);
   // eye: the camera swoops into the robot's head during the last part of the fall, so it lands already looking ahead
-  return { dur, inside, assemble, pscale: (check - 0.2 - assemble) / 3.7, check, ready, hatch, drop, chase: drop + 0.45, eye0: land - 0.5, eye1: land - 0.12, land, H: 55 };
+  return { dur, inside, assemble, pscale: (check - 0.2 - assemble) / 3.7, check, ready, hatch, drop, chase: drop + 0.45, eye0: land - 0.5, eye1: land - 0.12, land, H: DROP_HEIGHT };
 }
 export const ROBOT_T = robotTimeline(DEPLOY_TICKS * TICK_MS / 1000);
 /** drone timeline (s) */

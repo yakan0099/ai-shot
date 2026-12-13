@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { AIM_PAD, EYE_HEIGHT, WEAPON_RANGE } from '../shared/constants';
+import { AIM_PAD, DROP_FALL_TICKS, EYE_HEIGHT, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { currentMap, MAP_BOXES, MAPS, useMap } from '../shared/map';
 import { aimDir, raycastMap } from '../shared/physics';
 import type { RemoteView } from './net';
@@ -17,7 +17,7 @@ const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
 interface Tracer { line: THREE.Mesh; life: number; max: number; }
-interface PView { mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; clip: THREE.Plane | null; sparkT: number; lod: number; }
+interface PView { mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; clip: THREE.Plane | null; sparkT: number; lod: number; /** shown dropping in this life */ fell?: boolean; }
 
 /** Box with UVs scaled to world size so textures keep a constant density. */
 function worldBox(w: number, h: number, d: number, density = 0.5) {
@@ -441,19 +441,29 @@ export class Renderer {
       const speed = moved / Math.max(1, frameMs) * 1000;
       const amp = frozen ? 0 : Math.min(1, speed / 6) * 0.65;
       if (!frozen) { v.legL.rotation.x = Math.sin(v.phase) * amp; v.legR.rotation.x = -Math.sin(v.phase) * amp; }
-      v.floor = p.y + 0.1 - raycastMap([p.x, p.y + 0.1, p.z], [0, -1, 0], 6); // surface under the feet
+      v.floor = p.y + 0.1 - raycastMap([p.x, p.y + 0.1, p.z], [0, -1, 0], p.fall ? 80 : 6); // surface under the feet
       // destroyed: the hardened shell detonated (every kill is a detonation)
       if (v.alive && !p.alive) { v.deathT = 0; if (this.quietT <= 0) this.foamFx.explode(new THREE.Vector3(p.x, p.y, p.z), v.floor); }
       // broke out of the set foam
       if (p.alive && v.alive && v.foam.frozenPrev && !frozen) { this.foamFx.shatter(new THREE.Vector3(p.x, p.y, p.z), v.floor); v.foam.frozenPrev = false; }
       if (!v.alive && p.alive) { // respawned: clean robot; a robot that drops in from the carrier leaves a streak from the sky and kicks up dust
         v.foam = newFoamView(p.id);
-        if (!p.drone) { this.tracer(new THREE.Vector3(p.x, p.y + 28, p.z), new THREE.Vector3(p.x, p.y + 0.6, p.z), mate ? 0x9cc8ff : 0xffb0a0, 0.05, 0.6, 220); this.landDust(p.x, p.y, p.z); }
+        if (!p.drone) { if (!v.fell) this.tracer(new THREE.Vector3(p.x, p.y + 28, p.z), new THREE.Vector3(p.x, p.y + 0.6, p.z), mate ? 0x9cc8ff : 0xffb0a0, 0.05, 0.6, 220); this.landDust(p.x, p.y, p.z); }
       }
+      if (p.alive || !p.fall) v.fell = false;
       v.alive = p.alive;
       if (p.drone && !v.dg) this.buildDrone(v, mate);
       if (v.dg) v.dg.visible = p.alive && p.drone;
-      if (!p.alive) {
+      if (!p.alive && p.fall) { // dropping in from the carrier (only a picture: it can't be hit until it lands)
+        if (!v.fell) { // a faint guide streak from the sky down to the landing spot, for the length of the fall
+          v.fell = true; const gy = v.floor;
+          this.tracer(new THREE.Vector3(p.x, p.y + 6, p.z), new THREE.Vector3(p.x, gy + 0.05, p.z), mate ? 0x9cc8ff : 0xffb0a0, 0.04, 0.45, Math.max(120, (1 - p.fall) * DROP_FALL_TICKS * TICK_MS));
+        }
+        if (v.clip) { v.mat.clippingPlanes = null; v.mat.needsUpdate = true; v.clip = null; }
+        v.badge.visible = v.ring.visible = false; if (v.dg) v.dg.visible = false;
+        v.legL.rotation.x = -0.35 * (1 - p.fall); v.legR.rotation.x = 0.2 * (1 - p.fall); // tucks its legs on the way down
+        v.g.visible = true; v.g.position.set(p.x, p.y, p.z); v.g.rotation.set(0.22 * (1 - p.fall), p.yaw, 0, 'YXZ'); v.g.updateMatrix();
+      } else if (!p.alive) {
         v.deathT += frameMs; v.g.visible = false;
         if (v.clip) { v.mat.clippingPlanes = null; v.mat.needsUpdate = true; v.clip = null; }
       } else if (p.build > 0) { this.buildingFx(v, p, mate, frameMs); continue;

@@ -6,7 +6,7 @@ const p = await b.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleF
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
 await p.addInitScript(() => localStorage.setItem('aishot.settings', JSON.stringify({ assist: false, stats: false })));
 await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow&gfx=low'); await p.waitForFunction(() => window.__gfxReady, null, { timeout: 90000 });
-await p.click('#setbtn'); await p.click('#rangebtn'); await p.waitForTimeout(2000);
+await p.click('#setbtn'); await p.evaluate(() => document.getElementById('rangebtn').click()); await p.waitForTimeout(2000);
 await p.evaluate(() => { document.getElementById('rangehud').style.display = 'none'; const r = window.__aishot.r; const orig = r.render.bind(r);
   r.render = (ms, eye, yaw, pitch, alive) => { const c = window.__cam; if (!c) return orig(ms, eye, yaw, pitch, alive); const a = window.__aishot; const q = a.net.remotes().find(t => t.id === c.id) || c.last; if (!q) return orig(ms, eye, yaw, pitch, alive); c.last = q;
     const ang = q.yaw + c.ang, e = { x: q.x - Math.sin(ang) * c.d, y: q.y + c.h, z: q.z - Math.cos(ang) * c.d }; const lx = q.x - e.x, ly = q.y + 1.0 - e.y, lz = q.z - e.z; return orig(ms, e, Math.atan2(-lx, -lz), Math.atan2(ly, Math.hypot(lx, lz)), false); }; });

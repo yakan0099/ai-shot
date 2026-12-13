@@ -37,6 +37,11 @@ export const DEPLOY_TICKS = 300;
 export const DEPLOY_DRONE_TICKS = 240;
 /** the landing spot is picked this long before touchdown (late enough to dodge enemies, early enough for the hatch shot) */
 export const DEPLOY_PICK_TICKS = 180;
+/** the last part of a robot drop-in: the free fall from the carrier onto the landing spot (own camera and what
+ *  everyone else sees of it; the falling robot is only a picture: no hits, no actions until it lands) */
+export const DROP_FALL_TICKS = 60;
+/** height the robot falls from (m above the landing spot) */
+export const DROP_HEIGHT = 55;
 /** total wait after a loss: choice + drop-in (robot) / choice + launch (drone) */
 export const RESPAWN_TICKS = CHOICE_TICKS + DEPLOY_TICKS;
 export const MAX_REWIND_TICKS = 30; // 500ms
