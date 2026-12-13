@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#play'); await p.waitForTimeout(3200) /* + drop-in at match start */;
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#play'); await p.waitForTimeout(11900) /* + drop-in at match start (10s) */;
 await p.keyboard.down('w');
 let got = false; const t0 = Date.now();
 while (!got && Date.now() - t0 > -1 && Date.now() - t0 < 90000) {

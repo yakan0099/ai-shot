@@ -21,7 +21,7 @@ const locked = await p.evaluate(() => getComputedStyle(document.getElementById('
 await p.screenshot({ path: `${out}/lock-on${mobile ? '-m' : ''}.png` });
 await p.evaluate(() => { window.__aishot.input.keys.add('KeyW'); window.__aishot.input.joyY = -1; });
 let t0 = Date.now(), rammed = false;
-for (let i = 0; i < 40 && !rammed; i++) { await p.waitForTimeout(250); rammed = await p.evaluate(() => window.__ram.length > 0); }
+for (let i = 0; i < 40 && !rammed; i++) { await p.waitForTimeout(250); rammed = await p.evaluate(() => window.__ram.length > 0); if (process.env.DBG) console.log(await p.evaluate(() => { const a = window.__aishot, q = a.net.pred; return [q.x.toFixed(1), q.y.toFixed(1), q.z.toFixed(1), a.input.yaw.toFixed(2), a.input.pitch.toFixed(2), document.body.className]; })); }
 const res = await p.evaluate(() => ({ ram: window.__ram, corr: window.__aishot.net.stats.corrections }));
 console.log(JSON.stringify({ target: tgt, locked, rammed, secs: ((Date.now() - t0) / 1000).toFixed(1), ram: res.ram, corr: res.corr }), errs);
 await b.close();

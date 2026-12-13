@@ -1,13 +1,13 @@
 import {
-  BUILD_TICKS, DRONE_HEIGHT, DRONE_RAM_R, DRONE_RESPAWN_TICKS, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
+  BUILD_TICKS, DRONE_HEIGHT, DRONE_RAM_R, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
   LIVES, MAX_SCRAPS, SCRAP_PICK_R, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
-  BTN, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
+  BTN, CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, TEAM_SPAWNS } from '../shared/map';
 const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, NadeState, newState, PState, raycastMap, rayPlayer, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
-  C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_DRONE, NadeSnap, Scrap,
+  C_CHOICE, C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_DRONE, NadeSnap, Scrap,
   GameEvent, HIT_HARDEN, PF_FROZEN, PF_HARD, PF_READY, PlayerSnap, quantizeInput,
 } from '../shared/protocol';
 import { BotBrain } from './bot';
@@ -16,6 +16,7 @@ export interface SPlayer {
   id: number; name: string; bot: BotBrain | null; team: number;
   state: PState; yaw: number; pitch: number;
   alive: boolean; respawn: number; /** landing spot picked for the coming respawn (TEAM_SPAWNS index + 1, 0 = none) */ next: number;
+  /** ticks left to pick robot/drone after a loss */ choice: number; /** the pick (forced true with no spare) */ wantDrone: boolean; /** the coming spawn is a drone */ asDrone: boolean;
   /** spare robots left this round */ lives: number; /** no spare robot left: respawns as a kamikaze drone (until it recovers a wreck) */ out: boolean;
   /** who shot this drone down (credited when it bursts on the ground) */ downBy: number; /** view tick of the last processed input (ramming uses what the pilot saw) */ viewTick: number;
   /** the current hardening came from a headshot (kill feed) */ frozeHead: boolean;
@@ -88,7 +89,7 @@ export class Game {
     if (team === undefined) team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
     const p: SPlayer = {
       id, name, team, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
-      alive: true, respawn: 0, next: 0, lives: LIVES, out: false, downBy: -1, viewTick: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
+      alive: true, respawn: 0, next: 0, choice: 0, wantDrone: false, asDrone: false, lives: LIVES, out: false, downBy: -1, viewTick: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
       queue: [], lastSeq: 0, protect: 0, budget: 4, fired: false, send,
     };
     this.players.set(id, p);
@@ -122,7 +123,19 @@ export class Game {
   }
 
   /** start the drop-in: dead for DEPLOY_TICKS with the landing spot picked now (round start / join) */
-  private deploy(p: SPlayer) { p.alive = false; p.respawn = DEPLOY_TICKS; p.next = 0; p.state.vx = p.state.vy = p.state.vz = 0; }
+  private deploy(p: SPlayer) { p.alive = false; p.choice = 0; p.asDrone = false; p.respawn = DEPLOY_TICKS; p.next = 0; p.state.vx = p.state.vy = p.state.vz = 0; }
+  /** lost the robot/drone: a short window to choose how to come back, then the drop-in (or drone launch) */
+  private down(p: SPlayer) {
+    p.alive = false; p.next = 0; p.state.vx = p.state.vy = p.state.vz = 0;
+    if (this.range) { p.choice = 0; p.asDrone = false; p.respawn = 45; return; }
+    p.choice = CHOICE_TICKS; p.wantDrone = p.lives === 0; p.respawn = 0;
+  }
+  /** the choice is final: a robot uses a spare; with none left it is a drone */
+  private beginDeploy(p: SPlayer) {
+    p.asDrone = p.wantDrone || p.lives === 0;
+    if (!p.asDrone) { p.lives--; p.out = false; }
+    p.respawn = p.asDrone ? DEPLOY_DRONE_TICKS : DEPLOY_TICKS;
+  }
   /** landing spot: farthest from living enemies among the team's spawns, avoiding teammates and spots already promised to others */
   private pickSpawn(p: SPlayer): number {
     const SP = TEAM_SPAWNS[p.team];
@@ -148,7 +161,7 @@ export class Game {
     }
     const best = TEAM_SPAWNS[p.team][p.next ? p.next - 1 : this.pickSpawn(p)]; p.next = 0;
     p.state = newState(best[0], best[1], best[2]); p.downBy = -1;
-    if (p.out && !this.range) { // no spare robot: launch a kamikaze drone from the base
+    if (p.asDrone && !this.range) { // chose (or was left with) a kamikaze drone: launch it from the base
       p.state.y = Math.max(best[1], 0) + DRONE_SPAWN_Y; p.state.drone = 1; p.state.nades = 0; p.state.onGround = false;
       p.yaw = p.team === 0 ? -Math.PI / 2 : Math.PI / 2; p.alive = true; p.protect = 0; return;
     }
@@ -170,6 +183,8 @@ export class Game {
       if (p.queue.length > 120) p.queue.splice(0, p.queue.length - 120); // only drop after a >2s stall
     } else if (m.t === C_PING) {
       p.send?.(encodePong(m.time, this.tick));
+    } else if (m.t === C_CHOICE) {
+      if (!p.alive && p.choice > 0) p.wantDrone = m.drone || p.lives === 0;
     } else if (m.t === C_HELLO) {
       p.name = m.name.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 16) || p.name;
       this.broadcastRoster();
@@ -213,8 +228,11 @@ export class Game {
       if (p.protect > 0) p.protect--;
       if (!p.alive) {
         // pick the landing spot early: the client plays the drop-in toward it during the rest of the wait
-        if (!p.next && !this.range && p.respawn <= (p.out ? DEPLOY_DRONE_TICKS : DEPLOY_TICKS)) p.next = this.pickSpawn(p) + 1;
-        if (--p.respawn <= 0) this.spawn(p);
+        if (p.choice > 0) { if (--p.choice === 0) this.beginDeploy(p); }
+        else {
+          if (!p.next && !this.range && p.respawn <= DEPLOY_PICK_TICKS) p.next = this.pickSpawn(p) + 1;
+          if (--p.respawn <= 0) this.spawn(p);
+        }
       }
     }
     // foam grenades: fly, bounce, burst
@@ -314,12 +332,12 @@ export class Game {
   private kill(k: SPlayer | null, v: SPlayer) {
     if (!v.alive) return;
     const drone = !!v.state.drone;
-    v.alive = false; v.respawn = this.range ? 45 : drone ? DRONE_RESPAWN_TICKS : RESPAWN_TICKS;
+    this.down(v);
     if (!drone) v.deaths++;
     if (this.range) { if (k) k.kills++; }
     else {
       // a spare robot is used for the respawn; with none left the player comes back as a drone
-      if (v.lives > 0) { v.lives--; v.out = false; } else v.out = true;
+      v.out = v.lives === 0; // no spare left: the next life is a drone (a spare is only used when a robot is chosen)
       if (!drone) {
         // the wreck stays where it fell: parts anyone can recover
         this.scraps.push({ id: this.scrapId = (this.scrapId + 1) % 250, x: v.state.x, y: v.state.y, z: v.state.z });
@@ -365,7 +383,7 @@ export class Game {
         this.pendingEvents.push({ type: EV_RAM, a: p.id, b: v.id, c: 0 });
       }
       // the drone is spent
-      p.alive = false; p.respawn = DRONE_RESPAWN_TICKS; p.state.vx = p.state.vy = p.state.vz = 0;
+      this.down(p);
       return;
     }
   }
@@ -404,7 +422,7 @@ export class Game {
       const buf = encodeSnapshot({
         nades, scraps, score: this.score, winner: this.winner, roundTimer: Math.max(0, this.roundTimer),
         tick: this.tick, ack: p.lastSeq,
-        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, drone: s.drone, nades: s.nades, nadeCd: s.nadeCd, build: s.build, alive: p.alive, respawn: Math.max(0, p.respawn), spawn: p.alive ? 0 : p.next },
+        self: { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, onGround: s.onGround, fireCd: s.fireCd, ammo: s.ammo, reload: s.reload, foam: s.foam, hard: s.hard, frozen: s.frozen, foamT: s.foamT, drone: s.drone, nades: s.nades, nadeCd: s.nadeCd, build: s.build, alive: p.alive, respawn: Math.max(0, p.respawn), spawn: p.alive ? 0 : p.next, choice: p.alive ? 0 : p.choice, asDrone: p.choice > 0 ? p.wantDrone || p.lives === 0 : p.asDrone, canRobot: p.lives > 0 },
         players, events,
       });
       this.stats.bytesOut += buf.byteLength; this.stats.snapshotsOut++;

@@ -1,6 +1,6 @@
 import { Input } from './physics';
 
-export const C_INPUT = 1, C_PING = 2, C_HELLO = 3;
+export const C_INPUT = 1, C_PING = 2, C_HELLO = 3, C_CHOICE = 4;
 export const S_WELCOME = 10, S_SNAP = 11, S_PONG = 12, S_ROSTER = 13;
 /** EV_HIT: a=shooter b=victim c=hit bits (HIT_*). EV_KILL (explosion): a=killer b=victim c=1 if the freeze came from a headshot. EV_BREAK: a=player broke out of hardened foam. */
 export const EV_HIT = 1, EV_KILL = 2, EV_BREAK = 3, EV_PICKUP = 4; // EV_PICKUP: a=player b=scrap id (c=1: a drone rebuilt into a robot)
@@ -61,11 +61,14 @@ export function encodeInputs(inputs: Input[]): ArrayBuffer {
 }
 export function encodePing(t: number) { return new Writer().u8(C_PING).f64(t).finish(); }
 export function encodeHello(name: string) { return new Writer().u8(C_HELLO).str(name).finish(); }
+/** respawn choice while waiting: 1 = robot, 2 = drone */
+export function encodeChoice(drone: boolean) { return new Writer().u8(C_CHOICE).u8(drone ? 2 : 1).finish(); }
 
 export type C2S =
   | { t: typeof C_INPUT; inputs: Input[] }
   | { t: typeof C_PING; time: number }
-  | { t: typeof C_HELLO; name: string };
+  | { t: typeof C_HELLO; name: string }
+  | { t: typeof C_CHOICE; drone: boolean };
 
 export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
   try {
@@ -77,11 +80,12 @@ export function decodeC2S(data: ArrayBuffer | Uint8Array): C2S | null {
     }
     if (t === C_PING) return { t, time: r.f64() };
     if (t === C_HELLO) return { t, name: r.str() };
+    if (t === C_CHOICE) return { t, drone: r.u8() === 2 };
   } catch { /* malformed */ }
   return null;
 }
 
-export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; drone: number; nades: number; nadeCd: number; build: number; alive: boolean; respawn: number; /** pre-picked landing spot while waiting to respawn: TEAM_SPAWNS[team] index + 1 (0 = not yet) */ spawn: number; }
+export interface SelfSnap { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean; fireCd: number; ammo: number; reload: number; foam: number; hard: number; frozen: number; foamT: number; drone: number; nades: number; nadeCd: number; build: number; alive: boolean; respawn: number; /** pre-picked landing spot while waiting to respawn: TEAM_SPAWNS[team] index + 1 (0 = not yet) */ spawn: number; /** ticks left to choose robot/drone (0 = chosen) */ choice: number; /** coming back as a drone (chosen, or no spare left) */ asDrone: boolean; /** a robot can be chosen (spare left) */ canRobot: boolean; }
 export interface PlayerSnap { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; foam: number; ft: number; alive: boolean; fired: boolean; kills: number; deaths: number; lives: number; out: boolean; drone: boolean; /** ticks of robot assembly left (0 = not building) */ build: number; }
 export interface GameEvent { type: number; a: number; b: number; c: number; }
 export interface Scrap { id: number; x: number; y: number; z: number; }
@@ -96,7 +100,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   const m = s.self;
   // self state as f64 for position/velocity so reconciliation is exact
   w.f64(m.x).f64(m.y).f64(m.z).f64(m.vx).f64(m.vy).f64(m.vz);
-  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0) | (m.drone ? 4 : 0)).u8(m.nades).u8(m.nadeCd).u8(m.build).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.foam).u8(m.hard).u16(m.frozen).u16(m.foamT).u16(m.respawn).u8(m.spawn);
+  w.u8((m.onGround ? 1 : 0) | (m.alive ? 2 : 0) | (m.drone ? 4 : 0) | (m.asDrone ? 8 : 0) | (m.canRobot ? 16 : 0)).u8(m.nades).u8(m.nadeCd).u8(m.build).u8(m.fireCd).u8(m.ammo).u8(m.reload).u8(m.foam).u8(m.hard).u16(m.frozen).u16(m.foamT).u16(m.respawn).u8(m.spawn).u8(m.choice);
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u8(p.id).f32(p.x).f32(p.y).f32(p.z).f32(p.yaw).i16(Math.round(p.pitch * 10000)).u8(p.foam).u8(p.ft)
@@ -137,8 +141,8 @@ export function decodeS2C(data: ArrayBuffer | Uint8Array): S2C | null {
   if (t === S_SNAP) {
     const tick = r.u32(), ack = r.u32(); const score: [number, number] = [r.u16(), r.u16()]; const winner = r.u8(), roundTimer = r.u16();
     const x = r.f64(), y = r.f64(), z = r.f64(), vx = r.f64(), vy = r.f64(), vz = r.f64();
-    const fl = r.u8(); const nades = r.u8(), nadeCd = r.u8(), build = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), foam = r.u8(), hard = r.u8(), frozen = r.u16(), foamT = r.u16(), respawn = r.u16(), spawn = r.u8();
-    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), drone: fl & 4 ? 1 : 0, nades, nadeCd, build, fireCd, ammo, reload, foam, hard, frozen, foamT, respawn, spawn };
+    const fl = r.u8(); const nades = r.u8(), nadeCd = r.u8(), build = r.u8(); const fireCd = r.u8(), ammo = r.u8(), reload = r.u8(), foam = r.u8(), hard = r.u8(), frozen = r.u16(), foamT = r.u16(), respawn = r.u16(), spawn = r.u8(), choice = r.u8();
+    const self: SelfSnap = { x, y, z, vx, vy, vz, onGround: !!(fl & 1), alive: !!(fl & 2), drone: fl & 4 ? 1 : 0, nades, nadeCd, build, fireCd, ammo, reload, foam, hard, frozen, foamT, respawn, spawn, choice, asDrone: !!(fl & 8), canRobot: !!(fl & 16) };
     const n = r.u8(); const players: PlayerSnap[] = [];
     for (let k = 0; k < n; k++) {
       const id = r.u8(), px = r.f32(), py = r.f32(), pz = r.f32(), yaw = r.f32(), pitch = r.i16() / 10000, foam = r.u8(), ft = r.u8(), f = r.u8(), kills = r.u16(), deaths = r.u16(), lives = r.u16(), pbuild = r.u8();

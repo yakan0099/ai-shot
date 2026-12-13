@@ -5,12 +5,12 @@ const out = process.argv[2] || '/tmp';
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(String(e)));
-await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#online'); await p.waitForTimeout(2500);
-for (const [drone, times] of [[false, [0.05, 0.25, 0.42, 0.56, 0.66, 0.75, 0.9, 1.1, 1.3, 1.4, 1.5, 1.6]], [true, [0.1, 0.3, 0.42, 0.6, 0.8, 0.95]]]) {
+await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.click('#online'); await p.waitForTimeout(12500);
+for (const [drone, times] of [[false, [0.6, 1.8, 2.5, 3.1, 3.7, 4.3, 4.9, 5.5, 6.2, 6.9, 7.45, 7.9, 8.5, 9.2, 9.7, 10]], [true, [0.4, 1.2, 1.8, 2.3, 3.0, 3.9]]]) {
   for (const T of times) {
     const url = await p.evaluate(([T, drone]) => {
       const { dep, r } = window.__aishot;
-      dep.start(-28, drone ? 3 : 0, 0, -Math.PI / 2, drone, 0); dep.t = 0; let pose;
+      dep.start(-28, drone ? 3 : 0, 0, -Math.PI / 2, drone, 0, true); dep.t = 0; let pose;
       // step up to T in 1/60 s steps so cues/streaks behave like a real run
       const n = Math.round(T * 60); for (let i = 0; i < n; i++) pose = dep.update(1000 / 60);
       pose = pose || dep.update(0);
