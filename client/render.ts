@@ -17,7 +17,7 @@ const TEAM_COLOR = [0xc8372d, 0x2f6fd0];
 const TEAM_DARK = [0x5a1712, 0x14305c];
 
 interface Tracer { line: THREE.Mesh; life: number; max: number; }
-interface PView { mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; clip: THREE.Plane | null; sparkT: number; lod: number; /** shown dropping in this life */ fell?: boolean; }
+interface PView { mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial; hitT: number; flinch: number; g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; phase: number; lx: number; lz: number; alive: boolean; deathT: number; team: number; flash: THREE.Sprite; flashT: number; foam: FoamView; floor: number; badge: THREE.Sprite; ring: THREE.Mesh; dg: THREE.Group | null; rotors: THREE.Mesh[]; dpod: THREE.Mesh | null; tilt: number; roll: number; clip: THREE.Plane | null; sparkT: number; lod: number; /** team spotting: through-wall silhouette (enemies only) */ xr?: { g: THREE.Group; dx: THREE.Mesh | null; legL: THREE.Mesh; legR: THREE.Mesh; t: number; occ: boolean }; /** shown dropping in this life */ fell?: boolean; }
 
 /** Box with UVs scaled to world size so textures keep a constant density. */
 function worldBox(w: number, h: number, d: number, density = 0.5) {
@@ -285,6 +285,35 @@ export class Renderer {
   private droneGeos: ReturnType<typeof droneGeo>[] = [];
   private podGeo = new THREE.IcosahedronGeometry(0.28, 1);
   private podMat = new THREE.MeshLambertMaterial({ color: 0xffd21f, emissive: 0x6a5200 });
+  /** team spotting: an enemy an ally can see (server says so) but I can't is drawn through walls as a red silhouette */
+  private xrayMat = new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false });
+  private xrayMark: THREE.SpriteMaterial | null = null;
+  private xrayStep(v: PView, p: RemoteView, frameMs: number) {
+    const want = !!p.seen && p.alive && !p.fall && !p.build;
+    if (!want) { if (v.xr) { v.xr.g.visible = false; if (v.xr.dx) v.xr.dx.visible = false; v.xr.occ = false; v.xr.t = 0; } return; }
+    if (!v.xr) {
+      const geo = robotGeo(0, 1), g = new THREE.Group(); g.renderOrder = 20;
+      const body = new THREE.Mesh(geo.body, this.xrayMat); body.renderOrder = 20; g.add(body);
+      const leg = (x: number) => { const m = new THREE.Mesh(geo.leg, this.xrayMat); m.renderOrder = 20; m.position.set(x, 0.8, 0); g.add(m); return m; };
+      const mk = new THREE.Sprite(this.xrayMark ??= new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
+        x.fillStyle = '#ff3b30'; x.strokeStyle = '#000'; x.lineWidth = 2; x.beginPath(); x.moveTo(4, 6); x.lineTo(28, 6); x.lineTo(16, 26); x.closePath(); x.fill(); x.stroke(); return new THREE.CanvasTexture(c); })(),
+        depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false }));
+      mk.scale.set(0.045, 0.045, 1); mk.position.y = 2.35; mk.renderOrder = 21; g.add(mk); // fixed screen size: findable at any range
+      v.xr = { g, dx: null, legL: leg(-0.1), legR: leg(0.1), t: 0, occ: false }; g.visible = false; v.g.add(g);
+    }
+    const xr = v.xr;
+    if (p.drone && v.dg && !xr.dx) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.16, 0.75), this.xrayMat); m.position.y = 0.22; m.renderOrder = 20; v.dg.add(m); xr.dx = m; }
+    // is it hidden from me? (re-checked 10x a second from the camera: chest and head both behind cover)
+    xr.t -= frameMs;
+    if (xr.t <= 0) {
+      xr.t = 100; const c = this.camera.position, o = [c.x, c.y, c.z];
+      const pts = p.drone ? [[p.x, p.y + 0.2, p.z]] : [[p.x, p.y + 1.7, p.z], [p.x, p.y + 1.0, p.z]];
+      xr.occ = pts.every(q => { const dx = q[0] - o[0], dy = q[1] - o[1], dz = q[2] - o[2], d = Math.hypot(dx, dy, dz); return d > 0.5 && raycastMap(o, [dx / d, dy / d, dz / d], d) < d - 0.3; });
+    }
+    xr.g.visible = xr.occ && !p.drone; if (xr.dx) xr.dx.visible = xr.occ && p.drone;
+    if (xr.g.visible) { xr.legL.rotation.x = v.legL.rotation.x; xr.legR.rotation.x = v.legR.rotation.x; }
+  }
+
   private buildDrone(v: PView, mate: boolean) {
     const k = mate ? 1 : 0; const geo = this.droneGeos[k] ??= droneGeo(k);
     const g = new THREE.Group();
@@ -402,6 +431,7 @@ export class Renderer {
       const mate = p.team === myTeam;
       if (v && (v.team !== p.team || (v.g.userData.mate ?? false) !== mate)) { this.scene.remove(v.g); if (v.dg) this.scene.remove(v.dg); this.players.delete(p.id); v = undefined; }
       if (!v) { v = this.buildPlayer(p.team, mate, p.id); v.g.userData.mate = mate; v.lx = p.x; v.lz = p.z; v.alive = p.alive; this.players.set(p.id, v); }
+      if (!mate) this.xrayStep(v, p, frameMs);
       const moved = Math.hypot(p.x - v.lx, p.z - v.lz); v.lx = p.x; v.lz = p.z;
       const frozen = (p.foam & PF_FROZEN) !== 0;
       if (moved < 1 && !frozen) v.phase += moved * 4.2;

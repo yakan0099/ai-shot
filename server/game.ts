@@ -1,6 +1,7 @@
 import {
   BUILD_TICKS, DRONE_HEIGHT, DRONE_RAM_R, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
   LIVES, MAX_SCRAPS, SCRAP_PICK_R, SCRAP_DRONE_R, SCRAP_DRONE_H, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
+  SPOT_EVERY, SPOT_LINGER, SPOT_RANGE, DRONE_EYE,
   BTN, CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, MAPS, TEAM_SPAWNS, useMap } from '../shared/map';
@@ -18,7 +19,7 @@ export interface SPlayer {
   alive: boolean; respawn: number; /** landing spot picked for the coming respawn (TEAM_SPAWNS index + 1, 0 = none) */ next: number;
   /** ticks left to pick robot/drone after a loss */ choice: number; /** the pick (forced true with no spare) */ wantDrone: boolean; /** the coming spawn is a drone */ asDrone: boolean; /** last explicit pick: preselected next time (user request) */ prefDrone: boolean;
   /** spare robots left this round */ lives: number; /** no spare robot left: respawns as a kamikaze drone (until it recovers a wreck) */ out: boolean;
-  /** who shot this drone down (credited when it bursts on the ground) */ downBy: number; /** view tick of the last processed input (ramming uses what the pilot saw) */ viewTick: number;
+  /** who shot this drone down (credited when it bursts on the ground) */ downBy: number; /** team spotting: last tick each team had line of sight to this player */ seenAt: [number, number]; /** view tick of the last processed input (ramming uses what the pilot saw) */ viewTick: number;
   /** the current hardening came from a headshot (kill feed) */ frozeHead: boolean;
   /** ticks without any input processed (a stalled/hidden client still hardens and can be freed) */ starve: number;
   kills: number; deaths: number;
@@ -95,7 +96,7 @@ export class Game {
     if (team === undefined) team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
     const p: SPlayer = {
       id, name, team, bot: isBot ? new BotBrain() : null, state: newState(), yaw: 0, pitch: 0,
-      alive: true, respawn: 0, next: 0, choice: 0, wantDrone: false, asDrone: false, prefDrone: false, lives: LIVES, out: false, downBy: -1, viewTick: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
+      alive: true, respawn: 0, next: 0, choice: 0, wantDrone: false, asDrone: false, prefDrone: false, lives: LIVES, out: false, downBy: -1, seenAt: [-1e9, -1e9], viewTick: 0, frozeHead: false, starve: 0, kills: 0, deaths: 0,
       queue: [], lastSeq: 0, protect: 0, budget: 4, fired: false, send,
     };
     this.players.set(id, p);
@@ -166,7 +167,7 @@ export class Game {
       if (!p.bot) { const [x, z] = Game.RANGE_SPOT; p.state = newState(x, 0, z); p.yaw = Math.atan2(x, z); p.alive = true; p.protect = 0; return; }
     }
     const best = TEAM_SPAWNS[p.team][p.next ? p.next - 1 : this.pickSpawn(p)]; p.next = 0;
-    p.state = newState(best[0], best[1], best[2]); p.downBy = -1;
+    p.state = newState(best[0], best[1], best[2]); p.downBy = -1; p.seenAt = [-1e9, -1e9];
     if (p.asDrone && !this.range) { // chose (or was left with) a kamikaze drone: launch it from the base
       p.state.y = Math.max(best[1], 0) + DRONE_SPAWN_Y; p.state.drone = 1; p.state.nades = 0; p.state.onGround = false;
       p.yaw = p.team === 0 ? -Math.PI / 2 : Math.PI / 2; p.alive = true; p.protect = 0; return;
@@ -245,6 +246,7 @@ export class Game {
     }
     // foam grenades: fly, bounce, burst
     for (let i = this.nades.length - 1; i >= 0; i--) { const g = this.nades[i]; if (stepNade(g.st)) { this.nades.splice(i, 1); this.burst(g); } }
+    if (this.tick % SPOT_EVERY === 0) this.spot();
     // recover wrecks: walk over one = +1 spare robot (either team's wreck); a drone that dives onto one rebuilds into a robot there
     if (this.scraps.length) for (const p of this.players.values()) {
       if (!p.alive || (p.bot?.dummy) || (p.state.drone && (p.state.frozen > 0 || p.state.build > 0))) continue;
@@ -427,10 +429,31 @@ export class Game {
     }
   }
 
+  /** team spotting: an enemy any living ally has a clear line to (eye -> head or chest, within SPOT_RANGE) is marked for that whole team.
+   *  ~50 pairs x 2 rays at 10 Hz; the mark lingers SPOT_LINGER ticks so it doesn't flicker at corners. */
+  private spot() {
+    const ps = [...this.players.values()].filter(p => p.alive && !p.state.build);
+    for (const v of ps) {
+      for (const t of [0, 1]) {
+        if (t === v.team || this.tick - v.seenAt[t] < SPOT_EVERY) continue;
+        const pts: [number, number, number][] = v.state.drone ? [[v.state.x, v.state.y + DRONE_HEIGHT / 2, v.state.z]] : [[v.state.x, v.state.y + 1.7, v.state.z], [v.state.x, v.state.y + 1.0, v.state.z]];
+        outer: for (const a of ps) {
+          if (a.team !== t) continue;
+          const ex = a.state.x, ey = a.state.y + (a.state.drone ? DRONE_EYE : EYE_HEIGHT), ez = a.state.z;
+          for (const q of pts) {
+            const dx = q[0] - ex, dy = q[1] - ey, dz = q[2] - ez, d = Math.hypot(dx, dy, dz);
+            if (d > SPOT_RANGE) break;
+            if (d < 0.5 || raycastMap([ex, ey, ez], [dx / d, dy / d, dz / d], d) >= d - 0.05) { v.seenAt[t] = this.tick; break outer; }
+          }
+        }
+      }
+    }
+  }
+
   private sendSnapshots() {
     const players: PlayerSnap[] = [];
     for (const p of this.players.values()) {
-      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, drone: !!p.state.drone && !p.state.build, build: p.state.build,
+      players.push({ team: p.team, id: p.id, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.yaw, pitch: p.pitch, foam: packFoam(p.state), ft: p.state.hard > 0 ? p.state.hard : p.state.frozen > 0 ? Math.min(255, Math.ceil(p.state.frozen / 2)) : 0, alive: p.alive, fired: p.fired, kills: p.kills, deaths: p.deaths, lives: p.lives, out: p.out, drone: !!p.state.drone && !p.state.build, build: p.state.build, seen: (this.tick - p.seenAt[0] <= SPOT_LINGER ? 1 : 0) | (this.tick - p.seenAt[1] <= SPOT_LINGER ? 2 : 0),
         // a robot dropping in (spot already picked): everyone sees it fall onto that spot; it can't be hit or act before it lands
         inc: !p.alive && !this.range && p.choice === 0 && !p.asDrone && p.next > 0 ? p.respawn : 0, spot: p.next });
     }

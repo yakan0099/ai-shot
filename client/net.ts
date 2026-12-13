@@ -11,7 +11,7 @@ export interface Transport {
   close(): void;
 }
 
-export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; build: number; /** dead robot in its drop-in fall (x/y/z = where it is in the air): 0..1 progress, 0 = not falling */ fall?: number; }
+export interface RemoteView { team: number; id: number; x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; foam: number; ft: number; drone: boolean; build: number; /** dead robot in its drop-in fall (x/y/z = where it is in the air): 0..1 progress, 0 = not falling */ fall?: number; /** an ally has eyes on this enemy (server spotting): drawn through walls */ seen?: boolean; }
 
 /** drop-in fall height curve (0..1 of the drop): accelerates, then a short retro brake before touchdown (same as the own-view drop-in) */
 export function fallCurve(u: number) { return u < 0.85 ? 0.95 * (u / 0.85) ** 2 : 0.95 + 0.05 * (1 - (1 - (u - 0.85) / 0.15) ** 2); }
@@ -236,6 +236,7 @@ export class ClientNet {
       out.push({
         team: pa.team, id: pa.id, x: pa.x + (pb.x - pa.x) * ff, y: pa.y + (pb.y - pa.y) * ff, z: pa.z + (pb.z - pa.z) * ff,
         yaw: lerpAngle(pa.yaw, pb.yaw, ff), pitch: pa.pitch + (pb.pitch - pa.pitch) * ff, alive: src.alive, foam: src.foam, ft: src.ft, drone: src.drone, build: src.build, fall: 0,
+        seen: pa.team !== this.myTeam && !!((pb.seen ?? 0) & (1 << this.myTeam)),
       });
     }
     // remote fire effects when the render clock passes a snapshot with fired flag

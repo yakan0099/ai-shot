@@ -1,7 +1,7 @@
 // Headless rules check for the sticky-foam combat (server + shared physics only).
 import { BTN, FOAM_MAX, HARDEN_TICKS, BREAK_TICKS, MOVE_SPEED, DT, DRONE_SPEED, NADES, NADE_FUSE, DEPLOY_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DROP_FALL_TICKS, CHOICE_TICKS, DRONE_SPAWN_Y } from '../shared/constants';
-import { TEAM_SPAWNS } from '../shared/map';
-import { applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
+import { TEAM_SPAWNS, MAP_BOXES } from '../shared/map';
+import { raycastMap, applyFoamHit, newState, stepPlayer, breakReady, stepNade, throwNade } from '../shared/physics';
 import { EV_BUILT, EV_BREAK, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HARDEN, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, decodeS2C, encodeChoice } from '../shared/protocol';
 import { Game } from '../server/game';
 
@@ -206,5 +206,36 @@ const X0 = -26, Z0 = -16; // open ground on the map
   ok(!!sp && V.state.x === sp[0] && V.state.z === sp[2], 'lands exactly on the announced spot');
   ok(n - first + 1 >= DROP_FALL_TICKS, `announced early enough for the whole fall (${n - first + 1} >= ${DROP_FALL_TICKS} ticks)`);
   ok(snap.players.find((q: any) => q.id === V.id).inc === 0, 'no announcement once it has landed');
+}
+// 14. team spotting: an enemy any ally can see is marked for the whole team (through walls), lingers 1.5s, then clears
+{ const g = new Game(); let snap: any = null;
+  const a = g.addPlayer('A', false, (b) => { const m = decodeS2C(b); if (m && m.t === 11) snap = m.snap; }, 0);
+  const bb = g.addPlayer('B', false, null, 0), e = g.addPlayer('E', false, null, 1);
+  for (let i = 0; i < DEPLOY_TICKS + 2; i++) g.step();
+  const A = g.players.get(a)!, B = g.players.get(bb)!, E = g.players.get(e)!;
+  for (const p of g.players.values()) if (p.bot) { p.alive = false; p.respawn = 1e9; }
+  // find a wall: A on one side, E on the other (blocked), B with a clear view of E
+  const clear = (p: number[], q: number[]) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); return raycastMap(p, [(q[0] - p[0]) / d, (q[1] - p[1]) / d, (q[2] - p[2]) / d], d) >= d - 0.05; };
+  const free = (x: number, z: number) => clear([x, 0.3, z + 0.01], [x, 2.4, z]) && clear([x, 3.5, z], [x + 0.01, 0.2, z]);
+  let found: number[] | null = null;
+  for (const bx of MAP_BOXES) { if (found) break; if (bx.max[1] < 2.4 || bx.min[1] > 0.1) continue;
+    const cz = (bx.min[2] + bx.max[2]) / 2, ax = bx.min[0] - 2, ex = bx.max[0] + 2;
+    if (!free(ax, cz) || !free(ex, cz) || !free(ex + 6, cz)) continue;
+    if (clear([ax, 1.6, cz], [ex, 1.7, cz]) || clear([ax, 1.6, cz], [ex, 1.0, cz]) || !clear([ex + 6, 1.6, cz], [ex, 1.7, cz])) continue;
+    found = [ax, ex, cz]; }
+  ok(!!found, 'found a wall for the spotting test');
+  if (found) {
+    const [ax, ex, cz] = found; const place = () => { A.alive = B.alive = E.alive = true; A.state = newState(ax, 0, cz); E.state = newState(ex, 0, cz); };
+    place(); B.state = newState(ax, 0, cz - 0.6); // B beside A: also blocked
+    const seenE = () => (snap?.players.find((q: any) => q.id === e)?.seen ?? 0) & 1;
+    for (let i = 0; i < 12; i++) g.step();
+    ok(!seenE(), 'enemy behind a wall, no ally sees it: not spotted');
+    B.state = newState(ex + 6, 0, cz); for (let i = 0; i < 12; i++) g.step();
+    ok(!!seenE(), 'an ally with a clear line spots it: marked for the whole team');
+    B.state = newState(ax, 0, cz - 0.6); for (let i = 0; i < 60; i++) g.step();
+    ok(!!seenE(), 'mark lingers after the ally loses sight (1.5s)');
+    for (let i = 0; i < 60; i++) g.step();
+    ok(!seenE(), 'mark clears after the linger time');
+  }
 }
 console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);

@@ -90,3 +90,8 @@ export const NADE_FUSE = 72;        // 1.2s
 export const NADE_SPEED = 17;
 export const NADE_GRAV = 16;
 export const NADE_R = 4.5;          // burst radius (m)
+
+/** team spotting (enemies an ally can see are shown to the whole team through walls) */
+export const SPOT_EVERY = 6;      // line-of-sight check rate: every 6 ticks (10 Hz)
+export const SPOT_RANGE = 70;     // m
+export const SPOT_LINGER = 90;    // ticks a spotted enemy stays marked after the last sighting (1.5 s)
