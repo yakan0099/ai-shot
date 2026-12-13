@@ -663,7 +663,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       const fovNow = r.baseFov + (r.scopeFov - r.baseFov) * r.zoom;
       input.zoomScale = Math.tan(fovNow * Math.PI / 360) / Math.tan(r.baseFov * Math.PI / 360) * (1 + (settings.scopeSens - 1) * r.zoom); // same feel at any zoom, times the scope multiplier
       $('scope').style.opacity = String(Math.max(0, (r.zoom - 0.6) / 0.4));
-      $('cross').style.opacity = r.zoom > 0.6 ? '0' : '1';
+      $('cross').style.opacity = $('cdot').style.opacity = r.zoom > 0.6 ? '0' : '1';
       if (!alive || net.pred.reload > 0) { $('scopebtn').classList.remove('on'); if (input.isTouch) input.scope = false; }
       r.view.speed = Math.hypot(net.pred.vx, net.pred.vz); r.view.onGround = net.pred.onGround;
       r.view.reloadFrac = net.pred.reload > 0 ? 1 - net.pred.reload / RELOAD_TICKS : 0;
@@ -742,7 +742,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         const rad = AIM_PAD / (Math.max(0.5, t) * Math.tan(r.camera.fov * Math.PI / 360)) * (innerHeight / 2);
         const size = Math.max(4, rad * 2);
         const key = Math.round(size * 2);
-        if (key !== hzKey) { hzKey = key; hz.style.width = hz.style.height = size + 'px'; hz.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px'; $('cross').style.setProperty('--g', Math.max(6, size / 2 + 4) + 'px'); }
+        if (key !== hzKey) { hzKey = key; hz.style.width = hz.style.height = size + 'px'; hz.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px'; $('cross').style.setProperty('--g', Math.max(3, size / 2 - 2) + 'px'); }
         hz.style.display = '';
       }
     }
