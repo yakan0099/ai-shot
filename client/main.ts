@@ -377,7 +377,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   $('foamwet').style.backgroundImage = foamEdge(true); $('foamhard').style.backgroundImage = foamEdge(false);
   $('fkeyb').textContent = input.isTouch ? '점프' : 'SPACE';
-  if (input.isTouch) $('dronekeys').textContent = '사격 버튼: 목표 고정 · 조이스틱 전진만 해도 목표로 돌진';
+  if (input.isTouch) $('dronekeys').textContent = '사격 버튼: 적/잔해 고정 · 조이스틱 전진만 해도 목표로 돌진';
   const pipEls = [...document.querySelectorAll('#fpips i')] as HTMLElement[];
   const prevF = { foam: 0, hard: 0, frozen: 0, ready: false, key: '' };
   const selfFoamHud = (dt: number) => {
@@ -498,23 +498,31 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   /** Click-to-shot latency: on a fresh trigger press, run the next tick right away instead of waiting for the
    *  next frame/tick boundary. The tick is borrowed from the future (acc goes negative), so the input rate stays 60/s. */
   // ---- drone target lock: fire picks the enemy robot nearest the crosshair; then just fly forward, the drone homes in ----
-  let lockId = -1; const lockVel = { id: -1, x: 0, z: 0, vx: 0, vz: 0 };
+  // lock keys: 'r<id>' = enemy robot, 's<id>' = wreck (homing onto a wreck lands the drone on it -> robot rebuild)
+  let lockId = ''; const lockVel = { id: '', x: 0, z: 0, vx: 0, vz: 0 };
+  type LockT = { key: string; x: number; y: number; z: number; ay: number; name: string; scrap: boolean };
+  const lockTarget = (key: string): LockT | undefined => {
+    if (!key) return undefined; const id = +key.slice(1);
+    if (key[0] === 's') { const c = net.scraps.find(q => q.id === id); return c ? { key, x: c.x, y: c.y, z: c.z, ay: 0.3, name: '♻ 잔해', scrap: true } : undefined; }
+    const q = remotesNow.get(id); return q && q.alive && !q.drone && q.team !== net.myTeam ? { key, x: q.x, y: q.y, z: q.z, ay: 1.0, name: nameOf(id), scrap: false } : undefined;
+  };
   const lockCands = () => {
-    const pr = net.pred, ex = pr.x, ey = pr.y + DRONE_EYE, ez = pr.z; const out: { id: number; ang: number }[] = [];
-    for (const q of remotesNow.values()) {
-      if (!q.alive || q.drone || q.team === net.myTeam) continue;
-      const tx = q.x - ex, ty = q.y + 1.0 - ey, tz = q.z - ez, d = Math.hypot(tx, ty, tz); if (d < 0.5 || d > 60) continue;
+    const pr = net.pred, ex = pr.x, ey = pr.y + DRONE_EYE, ez = pr.z; const out: { key: string; ang: number }[] = [];
+    const keys: string[] = []; for (const q of remotesNow.values()) keys.push('r' + q.id); for (const c of net.scraps) keys.push('s' + c.id);
+    for (const key of keys) {
+      const t = lockTarget(key); if (!t) continue;
+      const tx = t.x - ex, ty = t.y + t.ay - ey, tz = t.z - ez, d = Math.hypot(tx, ty, tz); if (d < 0.5 || d > 60) continue;
       let dy = Math.atan2(-tx, -tz) - input.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       const ang = Math.hypot(dy * Math.cos(input.pitch), Math.atan2(ty, Math.hypot(tx, tz)) - input.pitch) * 180 / Math.PI;
       if (ang > 25) continue;
       if (raycastMap([ex, ey, ez], [tx / d, ty / d, tz / d], d) < d - 0.4) continue; // must be in sight to lock
-      out.push({ id: q.id, ang });
+      out.push({ key, ang });
     }
     return out.sort((a, b) => a.ang - b.ang);
   };
   const toggleLock = () => {
-    const c = lockCands().filter(q => q.id !== lockId);
-    if (c.length) { lockId = c[0].id; sfxLock(true); } else if (lockId >= 0) { lockId = -1; sfxLock(false); }
+    const c = lockCands().filter(q => q.key !== lockId);
+    if (c.length) { lockId = c[0].key; sfxLock(true); } else if (lockId) { lockId = ''; sfxLock(false); }
   };
   input.onFirePress = () => {
     if (alive0() && net.pred.drone && !net.pred.build && !net.pred.frozen && !paused && !killcam) { toggleLock(); return; }
@@ -556,16 +564,17 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     } else assist.reset();
     { // drone homing: while locked, the view (= flight direction) turns onto the target; flying forward alone reaches it
       const pr = net.pred, flying = alive0() && !!pr.drone && !pr.build && !pr.frozen && !killcam && !paused;
-      const t = lockId >= 0 ? remotesNow.get(lockId) : undefined;
-      if (!flying || !t || !t.alive || t.drone || t.team === net.myTeam) { if (lockId >= 0 && flying) sfxLock(false); lockId = -1; }
+      const t = flying ? lockTarget(lockId) : undefined;
+      if (!t) { if (lockId && flying) sfxLock(false); lockId = ''; }
       const lm = $('lockmark'), cm = $('lockcand');
-      if (lockId >= 0 && t) {
+      lm.classList.toggle('scrap', !!t?.scrap);
+      if (t) {
         const sp = net.selfRenderPos(Math.max(0, acc) / TICK_MS), ex = sp.x, ey = sp.y + DRONE_EYE, ez = sp.z;
         // lead the target: aim where it will be when the drone arrives (its velocity from the last frames)
-        const lv = lockVel; if (lv.id !== t.id) { lv.id = t.id; lv.x = t.x; lv.z = t.z; lv.vx = lv.vz = 0; }
+        const lv = lockVel; if (lv.id !== t.key) { lv.id = t.key; lv.x = t.x; lv.z = t.z; lv.vx = lv.vz = 0; }
         const fdt = Math.max(1, dt) / 1000; lv.vx += ((t.x - lv.x) / fdt - lv.vx) * Math.min(1, dt / 120); lv.vz += ((t.z - lv.z) / fdt - lv.vz) * Math.min(1, dt / 120); lv.x = t.x; lv.z = t.z;
-        const d0 = Math.hypot(t.x - ex, t.y + 1.0 - ey, t.z - ez), lead = Math.min(1.2, d0 / 11);
-        const tx = t.x + lv.vx * lead - ex, ty = t.y + 1.0 - ey, tz = t.z + lv.vz * lead - ez;
+        const d0 = Math.hypot(t.x - ex, t.y + t.ay - ey, t.z - ez), lead = t.scrap ? 0 : Math.min(1.2, d0 / 11);
+        const tx = t.x + lv.vx * lead - ex, ty = t.y + t.ay - ey, tz = t.z + lv.vz * lead - ez;
         const wantYaw = Math.atan2(-tx, -tz); let wantPitch = Math.atan2(ty, Math.hypot(tx, tz));
         { // cover in the way (checked at the top and bottom of the drone): climb over it, then dive
           const d = Math.hypot(tx, ty, tz), dir = [tx / d, ty / d, tz / d];
@@ -576,21 +585,22 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         let dyw = wantYaw - input.yaw; dyw = Math.atan2(Math.sin(dyw), Math.cos(dyw));
         input.yaw += dyw * k; input.pitch = Math.max(-1.5, Math.min(1.5, input.pitch + (wantPitch - input.pitch) * k));
         if (input.yaw > Math.PI) input.yaw -= 2 * Math.PI; else if (input.yaw < -Math.PI) input.yaw += 2 * Math.PI;
-        const sc = r.project(t.x, t.y + 1.0, t.z);
+        const sc = r.project(t.x, t.y + t.ay + (t.scrap ? 0.3 : 0), t.z);
         lm.style.display = sc.behind ? 'none' : 'block'; if (!sc.behind) { lm.style.left = sc.x + 'px'; lm.style.top = sc.y + 'px'; }
-        $('lockname').textContent = `${nameOf(t.id)} · ${Math.hypot(tx, ty, tz).toFixed(0)}m`;
+        $('lockname').textContent = `${t.name} · ${Math.hypot(tx, ty, tz).toFixed(0)}m${t.scrap ? ' · 전진하면 착지·재조립' : ''}`;
         cm.style.display = 'none';
       } else {
         lm.style.display = 'none';
-        const c = flying ? lockCands()[0] : undefined, q = c ? remotesNow.get(c.id) : undefined;
-        const sc = q ? r.project(q.x, q.y + 1.0, q.z) : null;
+        const c = flying ? lockCands()[0] : undefined, q = c ? lockTarget(c.key) : undefined;
+        cm.classList.toggle('scrap', !!q?.scrap);
+        const sc = q ? r.project(q.x, q.y + q.ay + (q.scrap ? 0.3 : 0), q.z) : null;
         cm.style.display = sc && !sc.behind ? 'block' : 'none'; if (sc && !sc.behind) { cm.style.left = sc.x + 'px'; cm.style.top = sc.y + 'px'; }
       }
     }
     { // drone: point out the nearest wreck (landing on it rebuilds a robot)
       const pr = net.pred, flying = alive0() && !!pr.drone && !pr.build && !pr.frozen && !killcam && !paused;
       const sm = $('scrapmark'); let best: { x: number; y: number; z: number } | null = null, bd = 40;
-      if (flying) for (const c of net.scraps) { const d = Math.hypot(c.x - pr.x, c.y - pr.y, c.z - pr.z); if (d < bd) { bd = d; best = c; } }
+      if (flying && !lockId.startsWith('s')) for (const c of net.scraps) { const d = Math.hypot(c.x - pr.x, c.y - pr.y, c.z - pr.z); if (d < bd) { bd = d; best = c; } }
       const sc = best ? r.project(best.x, best.y + 0.6, best.z) : null;
       if (best && sc && !sc.behind) { sm.style.display = 'block'; sm.style.left = sc.x + 'px'; sm.style.top = sc.y + 'px'; $('scrapd').textContent = `${bd.toFixed(0)}m`; }
       else sm.style.display = 'none';
