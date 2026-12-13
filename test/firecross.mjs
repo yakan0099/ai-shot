@@ -8,7 +8,7 @@ const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m
 await p.goto('file:///root/ai-shot/dist/standalone.html?noshadow'); await p.evaluate(() => document.getElementById('rangebtn').click());
 await p.waitForFunction(() => window.__aishot && window.__aishot.net.self?.alive && !document.body.classList.contains('deploying'), null, { timeout: 40000 });
 await p.waitForTimeout(600);
-const vis = () => p.evaluate(() => ['cross', 'hz'].map(id => getComputedStyle(document.getElementById(id)).visibility).join('/'));
+const vis = () => p.evaluate(() => ['cross', 'hz', 'cdot'].map(id => getComputedStyle(document.getElementById(id)).visibility).join('/'));
 const fire = (down) => mobile ? p.evaluate((d) => { const f = document.getElementById('fire'); f.dispatchEvent(new PointerEvent(d ? 'pointerdown' : 'pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })); }, down) : (down ? p.mouse.down() : p.mouse.up());
 if (!mobile) await p.mouse.move(640, 360);
 const before = await vis();
