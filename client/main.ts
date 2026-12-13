@@ -1,5 +1,5 @@
-import { CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
-import { aimDir, breakReady, raycastMap, rayPlayer } from '../shared/physics';
+import { CHOICE_TICKS, NADE_FUSE, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
+import { aimDir, breakReady, raycastMap, rayPlayer, stepNade, throwNade } from '../shared/physics';
 let hzKey = -1; let crossState = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { EV_BREAK, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_DRONE, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
@@ -74,14 +74,20 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const canvas = $('c') as HTMLCanvasElement;
   const input = new InputState(canvas, { joyBase: $('joy'), joyKnob: $('knob'), fireBtn: $('fire'), jumpBtn: $('jump'), reloadBtn: $('reload'), scopeBtn: $('scopebtn'), touchLayer: $('touch') });
   if (input.isTouch) document.body.classList.add('touch');
-  { // foam grenade: G key / touch button (held = throw when ready)
-    const nb = $('nadebtn'); let on = false, tapAt = -1e9; // a quick tap still counts for a few ticks
-    const down = (e: Event) => { e.preventDefault(); e.stopPropagation(); on = true; tapAt = performance.now(); nb.classList.add('on'); };
-    const up = () => { on = false; nb.classList.remove('on'); };
+  // foam grenade: hold Q (or the touch button) to aim with the predicted arc and blast area, release to throw; G = quick throw
+  let nadeHeld = false, nadeTapAt = -1e9;
+  {
+    const nb = $('nadebtn'); let on = false;
+    const release = () => { if (nadeHeld) nadeTapAt = performance.now(); nadeHeld = false; };
+    const down = (e: Event) => { e.preventDefault(); e.stopPropagation(); on = true; nadeHeld = true; nb.classList.add('on'); };
+    const up = () => { if (!on) return; on = false; nb.classList.remove('on'); release(); };
     nb.addEventListener('pointerdown', down, { passive: false }); nb.addEventListener('pointerup', up); nb.addEventListener('pointercancel', up);
-    addEventListener('keydown', (e) => { if (e.code === 'KeyG' && !e.repeat) tapAt = performance.now(); });
+    addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyQ') nadeHeld = true; if (e.code === 'KeyG') nadeTapAt = performance.now(); });
+    addEventListener('keyup', (e) => { if (e.code === 'KeyQ') release(); });
+    addEventListener('blur', () => { nadeHeld = false; });
     const base = input.buttons.bind(input);
-    input.buttons = () => base() | (on || input.keys.has('KeyG') || performance.now() - tapAt < 120 ? BTN.NADE : 0);
+    // the release counts for a few ticks so even a very short tap throws exactly once (cooldown blocks a second one)
+    input.buttons = () => base() | (performance.now() - nadeTapAt < 120 ? BTN.NADE : 0);
   }
   const r = new Renderer(canvas, input.isTouch);
   // drop-in scene: plays inside the respawn wait toward the landing spot the server picked; never delays the spawn
@@ -482,6 +488,16 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     // fire-held aim assist (tracks the enemy nearest the crosshair)
     remoteSteps(remotes);
     r.setScraps(net.scraps, dt); r.setNades(net.nades);
+    { // grenade aim: the exact arc the throw will take from here (shared simulation), and where it bursts
+      const pr = net.pred;
+      const aiming = nadeHeld && alive0() && !killcam && !paused && !pr.drone && pr.frozen === 0 && pr.nades > 0 && !document.body.classList.contains('deploying');
+      document.body.classList.toggle('nadeaim', aiming);
+      if (aiming) {
+        const g = throwNade(pr, input.yaw, input.pitch, NADE_FUSE), pts: number[] = [];
+        for (let i = 0; i < NADE_FUSE; i++) { if (i % 2 === 0 && i >= 6) pts.push(g.x, g.y, g.z); if (stepNade(g)) break; } // first dots skipped: too close to the eye
+        r.setNadePreview(pts, g, now); (window as any).__nadeAimEnd = { x: g.x, y: g.y, z: g.z };
+      } else r.setNadePreview(null);
+    }
     { const dr = alive0() && !!net.pred.drone && !killcam; document.body.classList.toggle('drone', dr); document.body.classList.toggle('dronedown', dr && net.pred.frozen > 0); }
     if (net.winner !== lastWinner) { if (!net.winner && lastWinner) r.quietDeaths(600); if (net.winner && !range) (net.winner - 1 === net.myTeam ? sfxWin : sfxLose)(); lastWinner = net.winner; }
     hbT -= dt; if (alive0() && !net.pred.drone && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
@@ -687,7 +703,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); });
   $('boardbtn').addEventListener('click', () => { showBoard(); setTimeout(() => ($('board').style.display = 'none'), 2500); });
-  window.__aishot = { net, r, input, local, assist, dep };
+  window.__aishot = { net, r, input, local, assist, dep }; (window as any).__ray = (o: number[], d: number[]) => raycastMap(o, d, 40);
   requestAnimationFrame(frame);
 }
 

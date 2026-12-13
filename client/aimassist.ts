@@ -1,5 +1,6 @@
 import { BODY_TOP, EYE_HEIGHT, HEAD_HALF } from '../shared/constants';
 import { raycastMap } from '../shared/physics';
+import { PF_FROZEN, PF_HARD } from '../shared/protocol';
 import type { RemoteView } from './net';
 
 /**
@@ -18,6 +19,9 @@ export class AimAssist {
     let best: { id: number; dy: number; dp: number; ang: number } | null = null;
     for (const r of enemies) {
       if (!r.alive) continue;
+      // the robot reads the target's state: foam already setting (turning purple) = incapacitation locked in, don't waste rounds
+      // tracking it during that second; a downed drone is falling to its end anyway. Set (purple) robots stay targets: one hit detonates.
+      if ((r.foam & PF_HARD) || (r.drone && (r.foam & PF_FROZEN))) continue;
       const tx = r.x - ex, ty = r.y + (r.drone ? 0.2 : BODY_TOP + HEAD_HALF) - ey, tz = r.z - ez;
       const dist = Math.hypot(tx, ty, tz); if (dist < 0.5 || dist > 80) continue;
       const wantYaw = Math.atan2(-tx, -tz), wantPitch = Math.atan2(ty, Math.hypot(tx, tz));
