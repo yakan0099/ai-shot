@@ -175,8 +175,8 @@ export class FoamFx {
     }
     // how far the foam has set: 0 = wet, 1 = rock hard
     const set = frozen ? 1 : hard ? Math.max(0, Math.min(1, 1 - f.ft / 60)) : 0;
-    const pulse = frozen ? 0.5 + 0.5 * Math.sin(this.time * (ready ? 7 : 11)) : 0;
-    _c.copy(FOAM_WET).lerp(FOAM_HARD, set); if (frozen) _c.lerp(FOAM_HOT, 0.08 + 0.22 * pulse);
+    void ready; // set foam is steady (no blinking): it isn't a bomb, it only blows when shot
+    _c.copy(FOAM_WET).lerp(FOAM_HARD, set);
     const col = _c.clone();
     for (let i = 0; i < FOAM_MAX; i++) {
       const t = f.pop[i]; if (t < 0) continue;
@@ -188,12 +188,8 @@ export class FoamFx {
     if (f.head && (stacks > 0 || hard || frozen)) this.put(g, HEAD_BLOB, Math.min(1, (f.pop[0] < 0 ? 300 : f.pop[0]) / 160) * (1 + 0.15 * set), f.seed * 13, col);
     if (set > 0) {
       const e = 1 - Math.pow(1 - set, 2.2);
-      const jit = ready ? 0.025 : 0; // shell trembles once you can break out
+      const jit = 0;
       for (let j = 0; j < SHELL.length; j++) this.put(g, SHELL[j], e * (0.92 + 0.12 * hash(f.seed + j)) * 0.78, f.seed * 17 + j + 50, col, jit);
-    }
-    if (frozen && this.coreIdx < this.cores.length) { // volatile glow inside the shell: "one more hit and it blows"
-      const c = this.cores[this.coreIdx++]; c.visible = true; c.position.set(worldPos.x, worldPos.y + 1.15, worldPos.z);
-      const sc = 1.6 + pulse * 0.9; c.scale.set(sc, sc * 1.5, 1); c.material.opacity = 0.35 + 0.45 * pulse;
     }
     if (frozen && !f.frozenPrev) this.thud(worldPos);
     f.frozenPrev = frozen;
@@ -283,7 +279,7 @@ export const VM_BLOBS: Blob[] = [
 ];
 export function vmFoam(mesh: THREE.InstancedMesh, stacks: number, set: number, frozen: boolean, pops: number[], time: number) {
   let n = 0;
-  _c.copy(FOAM_WET).lerp(FOAM_HARD, set); if (frozen) _c.lerp(FOAM_HOT, 0.15 + 0.15 * Math.sin(time * 9));
+  _c.copy(FOAM_WET).lerp(FOAM_HARD, set); void frozen; void time;
   const count = set > 0 ? FOAM_MAX : stacks;
   for (let i = 0; i < count; i++) {
     const t = pops[i] ?? 400; const k = t < 120 ? (t / 120) * 1.35 : t < 300 ? 1.35 - 0.35 * ((t - 120) / 180) : 1;

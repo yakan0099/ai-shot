@@ -336,7 +336,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       ($('frfg') as unknown as SVGElement).style.strokeDashoffset = String(439.8 * (1 - Math.max(0, Math.min(1, k))));
       $('ficon').textContent = hard ? '🔒' : ready ? '' : ((BREAK_TICKS - frozen) * TICK_MS / 1000).toFixed(1);
     } else fr.style.display = 'none';
-    ($('lowhp') as HTMLElement).style.opacity = frozen && !ready ? String(0.22 + 0.14 * Math.sin(performance.now() / 150)) : '0';
+    ($('lowhp') as HTMLElement).style.opacity = frozen && !ready ? '0.28' : '0';
   };
   let remotesNow = new Map<number, any>();
   net.onRemoteFire = (id) => {
