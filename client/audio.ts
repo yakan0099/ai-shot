@@ -75,6 +75,7 @@ function horn(dest: AudioNode, t: number, f: number, dur: number, vol: number, f
 }
 /** assembly clamp: hydraulic press seats a part (short damped thud, no ringing), metal lock, torque-wrench ratchet, air bleed */
 function clamp(dest: AudioNode, t: number, v: number, pan = 0) {
+  gearWhine(dest, t - 0.02 > 0 ? t - 0.02 : t, 0.05 * v); plateClack(dest, t + 0.08, 0.7 * v, pan, 0.8 + Math.random() * 0.3); t += 0.12;
   noise(dest, t, 0.05, 0.5 * v, 'lowpass', 900); tone(heavy(pan), t, 75, 42, 0.09, 0.5 * v);          // press thud
   noise(dest, t + 0.004, 0.03, 0.35 * v, 'bandpass', 1700, 2);                                         // metal lock bite
   const n = 5 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) noise(dest, t + 0.07 + i * (0.022 + i * 0.002), 0.01, (0.12 + 0.03 * i) * v, 'bandpass', 2800 + Math.random() * 600, 6); // ratchet
@@ -90,6 +91,15 @@ function gearWhine(dest: AudioNode, t: number, vol: number) {
   for (const [k, ty] of [[1, 'sawtooth'], [2.003, 'square']] as [number, OscillatorType][]) { const o = c.createOscillator(); o.type = ty;
     o.frequency.setValueAtTime(f0 * k, t); o.frequency.linearRampToValueAtTime(f0 * 1.5 * k, t + up); o.frequency.linearRampToValueAtTime(f0 * 1.15 * k, t + up + dn);
     o.connect(bp); o.start(t); o.stop(t + up + dn + 0.02); }
+}
+/** armour plate locking ("cheol-keok"): a hard plate slap with real low-end weight, then the latch catching a beat later.
+ *  The second hit ("deol-keok") is lighter and lower. f shifts the plate size (lower = bigger plate). */
+function plateClack(dest: AudioNode, t: number, vol: number, pan = 0, f = 1) {
+  const h = heavy(pan);
+  noise(dest, t, 0.03, 0.55 * vol, 'bandpass', 1500 * f, 1.6); tone(h, t, 120 * f, 52 * f, 0.09, 0.55 * vol);           // cheol-
+  noise(dest, t + 0.002, 0.012, 0.35 * vol, 'highpass', 3500);                                                       //   edge
+  const t2 = t + 0.055 + Math.random() * 0.02;
+  noise(dest, t2, 0.035, 0.4 * vol, 'bandpass', 900 * f, 1.4); tone(h, t2, 95 * f, 45 * f, 0.1, 0.45 * vol);            // -keok (latch seats)
 }
 /** hydraulic hiss: pressurised air bleeding off (soft attack, airy) */
 function hiss(dest: AudioNode, t: number, dur: number, vol: number, f = 4200) {
@@ -197,7 +207,9 @@ function stomp(t: number, pan: number, k: number, far: number) {
   noise(lp, t, 0.035, 0.45 * k, 'lowpass', 1300);                                   // foot plate meets the floor (tight)
   tone(heavy(pan), t, 95, 60, 0.05, 0.22 * k);                                      // short weight, damped fast
   noise(lp, t + 0.002, 0.018, 0.3 * k, 'bandpass', 3200 + Math.random() * 1500, 4);   // hard metal contact tick
-  gearWhine(lp, t + 0.03, 0.06 * k);                                                    // "jiing": the knee/hip gear drive lifts the leg
+  gearWhine(lp, t + 0.03, 0.06 * k);
+  plateClack(lp, t + 0.01, 0.55 * k, pan, 0.9 + Math.random() * 0.2);                     // leg armour clacks home with the weight
+  if (Math.random() < 0.6) plateClack(lp, t + 0.2, 0.3 * k, pan, 0.75);                    // torso plates shift mid-stride (deol-keok)                                                    // "jiing": the knee/hip gear drive lifts the leg
   if (Math.random() < 0.3) hiss(lp, t + 0.06, 0.1, 0.02 * k, 4200);                    // now and then a hydraulic bleed
 }
 let stepSide = 1;
@@ -351,6 +363,8 @@ export function droneHum(level: number, pan: number, speed: number) {
 // ---- my robot turning in place / aiming the hull: a tonal servo whine ("eeing") that rises with turn speed ----
 // (no noise layer: a continuous noise whirr read as a cooling fan). Walking itself is carried by the per-step gear whine.
 let drv: { s1: OscillatorNode; s2: OscillatorNode; bp: BiquadFilterNode; g: GainNode } | null = null;
+/** armour shifting when the hull starts to turn (or stops): one heavy plate clack */
+export function sfxArmorShift(v = 1) { if (!ctx) return; plateClack(out(0, 0.06), ctx.currentTime, 0.35 * v, 0, 0.8); }
 export function driveHum(level: number, speed01: number) {
   if (!ctx) return;
   if (!drv) {

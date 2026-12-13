@@ -14,7 +14,7 @@ import { currentMap, mapId, TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
 import { settings, onSettings, buildSettingsUI } from './settings';
 import { orientButton, applySavedOrientation } from './orient';
-import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, driveHum, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
+import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, driveHum, sfxArmorShift, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 declare global { interface Window { AI_SHOT_ONLINE?: boolean; AI_SHOT_WS?: string; __aishot?: any; } }
@@ -480,7 +480,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     }
   };
   // remote footsteps (positioned), respawn, round result sounds
-  const stepMem = new Map<number, { x: number; z: number; acc: number }>(); let driveYaw = 0;
+  const stepMem = new Map<number, { x: number; z: number; acc: number }>(); let driveYaw = 0, driveTurning = false, driveClackAt = 0;
   const remoteSteps = (list: { id: number; x: number; y: number; z: number; alive: boolean; drone: boolean }[]) => {
     const me = net.pred;
     // rotor buzz: my own drone, or the nearest one around me (you hear an incoming drone before you see it)
@@ -492,7 +492,8 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       const pr = net.pred, hs = Math.hypot(pr.vx, pr.vz), on = alive0() && !pr.drone && !killcam && !paused && pr.frozen === 0 && pr.build === 0;
       let dy = input.yaw - driveYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); driveYaw = input.yaw;
       const turn = Math.min(1, Math.abs(dy) * 25), mv = pr.onGround ? Math.min(1, hs / MOVE_SPEED) : 0.3 * Math.min(1, hs / MOVE_SPEED);
-      driveHum(on && mv < 0.3 ? turn : on ? turn * 0.4 : 0, turn); } // walking is voiced by the per-step gear whine
+      driveHum(on && mv < 0.3 ? turn : on ? turn * 0.4 : 0, turn);
+      const turning = on && turn > 0.5; if (turning !== driveTurning && on && performance.now() - driveClackAt > 350) { sfxArmorShift(turning ? 1 : 0.7); driveClackAt = performance.now(); } driveTurning = turning; } // walking is voiced by the per-step gear whine
     for (const q of list) {
       if (q.drone) continue;
       const m = stepMem.get(q.id); if (!m) { stepMem.set(q.id, { x: q.x, z: q.z, acc: 0 }); continue; }
