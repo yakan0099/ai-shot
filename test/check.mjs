@@ -17,6 +17,7 @@ step('build', 'node', ['build.mjs', 'all']);
 step('netcode sim', 'node', ['dist/sim.mjs', '60']);
 step('maps', 'node', ['dist/maps.mjs']);
 step('foam rules', 'node', ['dist/foam.mjs']);
+step('aim assist rules (incl. third person)', 'node', ['dist/aimassist.mjs']);
 if (step('frame-rate cap (fpscap)', 'node', ['test/fpscap.mjs'], [0, 2]) === 2) console.log('  (machine too slow to judge the frame rate: run it on a faster machine before release)');
 step('start-up loading screen', 'node', ['test/loading.mjs', '/tmp']);
 let server = null;

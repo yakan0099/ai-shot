@@ -648,7 +648,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     hbT -= dt; if (alive0() && !net.pred.drone && net.pred.frozen > 0 && !breakReady(net.pred) && hbT <= 0 && !killcam) { sfxLockedPulse(); hbT = 700; }
     if (settings.assist && !net.pred.drone && !paused && !killcam && alive0() && (input.buttons() & BTN.FIRE) && net.pred.reload === 0) {
       const sp = net.selfRenderPos(Math.max(0, acc) / TICK_MS);
-      const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam));
+      const a = assist.update(dt, sp, input.yaw, input.pitch, remotes.filter(q => q.team !== net.myTeam), r.tp ? r.camera.position : null); // third person: cone judged from the camera
       if (a) { input.yaw = a.yaw; input.pitch = a.pitch; }
     } else assist.reset();
     { // drone homing: while locked, the view (= flight direction) turns onto the target; flying forward alone reaches it

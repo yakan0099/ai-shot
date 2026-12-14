@@ -16,7 +16,11 @@ export class AimAssist {
 
   reset() { this.target = -1; }
 
-  update(dtMs: number, me: { x: number; y: number; z: number }, yaw: number, pitch: number, enemies: RemoteView[]): { yaw: number; pitch: number } | null {
+  /** cam: where the picture is drawn from when it isn't the eye (third person). The cone is then judged as the player sees it:
+   *  the angle, seen from the camera, between the target's head and the crosshair (the eye ray at the target's distance).
+   *  From behind the shoulder a close enemy looks much nearer the crosshair than its angle from the eye, so measuring from the
+   *  eye alone shrank the cone in third person. The pull itself still turns the eye ray, so the server judges the same shot. */
+  update(dtMs: number, me: { x: number; y: number; z: number }, yaw: number, pitch: number, enemies: RemoteView[], cam?: { x: number; y: number; z: number } | null): { yaw: number; pitch: number } | null {
     const ex = me.x, ey = me.y + EYE_HEIGHT, ez = me.z;
     let best: { id: number; dy: number; dp: number; ang: number } | null = null;
     for (const r of enemies) {
@@ -29,7 +33,13 @@ export class AimAssist {
       const wantYaw = Math.atan2(-tx, -tz), wantPitch = Math.atan2(ty, Math.hypot(tx, tz));
       let dy = wantYaw - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       const dp = wantPitch - pitch;
-      const ang = Math.hypot(dy * Math.cos(pitch), dp) * 180 / Math.PI;
+      let ang = Math.hypot(dy * Math.cos(pitch), dp) * 180 / Math.PI;
+      if (cam) { // third person: also judge it as seen from the camera (never narrower than from the eye)
+        const cp = Math.cos(pitch), ax = ex - Math.sin(yaw) * cp * dist - cam.x, ay = ey + Math.sin(pitch) * dist - cam.y, az = ez - Math.cos(yaw) * cp * dist - cam.z;
+        const bx = r.x - cam.x, by = ty + ey - cam.y, bz = r.z - cam.z;
+        const c = (ax * bx + ay * by + az * bz) / (Math.hypot(ax, ay, az) * Math.hypot(bx, by, bz) || 1);
+        ang = Math.min(ang, Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI);
+      }
       const limit = r.id === this.target ? this.keepDeg : this.acquireDeg;
       if (ang > limit) continue;
       if (raycastMap([ex, ey, ez], [tx / dist, ty / dist, tz / dist], dist) < dist - 0.3) continue; // behind cover
