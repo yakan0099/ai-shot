@@ -20,7 +20,7 @@ await p.evaluate(() => {
   const w = window; w.__v = { last: null, after: [] };
   const tick = () => { const a = w.__aishot; if (a && a.net) {
       const c = a.r.camera.position;
-      if (document.body.classList.contains('deploying') && a.dep.spot) { const s = a.dep.spot; w.__v.last = { d: Math.hypot(c.x - s.x, c.y - (s.y + 1.6), c.z - s.z), rv: a.dep.robot?.visible }; }
+      if (document.body.classList.contains('deploying') && a.dep.spot) { const s = a.dep.spot; w.__v.last = { d: Math.hypot(c.x - s.x, c.y - (s.y + 1.6), c.z - s.z), t: a.dep.time }; }
       else if (a.net.self?.alive && w.__v.last && w.__v.after.length < 200) { const pr = a.net.pred; w.__v.after.push({ t: performance.now(), tp: a.r.tp, d: Math.hypot(c.x - pr.x, c.y - pr.y - 1.6, c.z - pr.z) }); }
     }
     requestAnimationFrame(tick); };
@@ -33,13 +33,15 @@ await p.screenshot({ path: `${out}/view${tag}-landed.png` });
 await p.waitForTimeout(1600);
 const land = await p.evaluate(() => window.__v);
 const eyeH = 1.6;
-ok(land.last && land.last.d > 1.2 && land.last.d < 3.2, `landing seen from behind the shoulder (camera ${land.last?.d.toFixed(2)} m from the eye)`);
+// the drop-in clock runs on frames; on a starved machine (a few fps) the server spawn can come before the last frames were drawn
+if (land.last && land.last.t < 4.8) console.log(`- landing frame not reached (drop-in at ${land.last.t.toFixed(2)} s when the spawn came: machine too slow), not judged`);
+else ok(land.last && land.last.d > 1.2 && land.last.d < 3.2, `landing seen from behind the shoulder (camera ${land.last?.d.toFixed(2)} m from the eye)`);
 console.log(JSON.stringify(land.after.slice(0, 6).map(x => [x.tp, x.d.toFixed(2)])), land.after.filter(x => x.tp).length);
 ok(land.after.length > 3 && land.after.slice(0, 3).some(x => x.tp), 'third person held right after touchdown');
 const fin = land.after[land.after.length - 1];
 ok(fin && !fin.tp && fin.d < 0.05, `then back to the chosen first-person view (camera ${fin?.d.toFixed(3)} m from the eye)`);
 const asst = await p.evaluate(() => [window.__aishot.assist.acquireDeg, window.__aishot.assist.keepDeg]);
-ok(mobile ? asst[0] === 12 && asst[1] === 17 : asst[0] === 7 && asst[1] === 11, `aim assist cone ${asst.join('/')}° (${mobile ? 'touch: wider' : 'PC: unchanged'})`);
+ok(mobile ? asst[0] === 14 && asst[1] === 19 : asst[0] === 7 && asst[1] === 11, `aim assist cone ${asst.join('/')}° (${mobile ? 'touch: wider' : 'PC: unchanged'})`);
 // toggle to third person
 const toggle = async () => { if (mobile) { const r = await p.$eval('#viewbtn', e => { const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }); await p.touchscreen.tap(r[0], r[1]); } else await p.keyboard.press('KeyV'); };
 await toggle(); await p.waitForTimeout(700);

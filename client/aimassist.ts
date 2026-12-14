@@ -12,7 +12,7 @@ export class AimAssist {
   target = -1;
   acquireDeg = 7; keepDeg = 11; strength = 9; // strength: fraction of remaining error removed per second (exp)
   /** touch screens (user request): a wider pick-up cone for thumb aiming. Same pull strength, so it never snaps harder. */
-  forTouch() { this.acquireDeg = 12; this.keepDeg = 17; return this; }
+  forTouch() { this.acquireDeg = 14; this.keepDeg = 19; return this; } // 2x the PC pick-up cone (user request)
 
   reset() { this.target = -1; }
 
