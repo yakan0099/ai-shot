@@ -19,10 +19,10 @@ async function run(label, ctxOpts, mode) {
   const ri = await page.evaluate(() => { const i = window.__aishot.r.renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }); console.log(label, 'render', JSON.stringify(ri));
   const info = await page.evaluate(() => { const a = window.__aishot; return { stats: document.getElementById('stats').textContent, id: a.net.id, players: a.net.latestPlayers.length, corr: a.net.stats.corrections, stall: a.net.stats.stallFrames, frames: a.net.stats.frames, pos: [a.net.pred.x.toFixed(1), a.net.pred.z.toFixed(1)], touch: document.body.classList.contains('touch') }; });
   if (ctxOpts.hasTouch) { // the movement half must reach the touch layer everywhere (no HUD panel may swallow a thumb)
-    const blocked = await page.evaluate(() => { const bad = []; const W = innerWidth, H = innerHeight; const ok = new Set(['touch', 'fire', 'jump', 'reload', 'scopebtn', 'nadebtn', 'boardbtn', 'menubtn', 'orienth']);
+    const blocked = await page.evaluate(() => { const bad = []; const W = innerWidth, H = innerHeight; const ok = new Set(['touch', 'fire', 'jump', 'reload', 'scopebtn', 'viewbtn', 'nadebtn', 'boardbtn', 'menubtn', 'orienth']);
       for (let x = 4; x < W * 0.4; x += 12) for (let y = 4; y < H; y += 12) { const el = document.elementFromPoint(x, y); if (!el) continue; const c = el.closest('[id]'); if (!c || !ok.has(c.id)) bad.push(`${x},${y}:${c?.id ?? el.tagName}`); }
       // controls must not overlap each other
-      const ids = ['fire', 'jump', 'reload', 'scopebtn', 'nadebtn']; const rs = ids.map(i => document.getElementById(i).getBoundingClientRect()); const ov = [];
+      const ids = ['fire', 'jump', 'reload', 'scopebtn', 'viewbtn', 'nadebtn', 'boardbtn']; const rs = ids.map(i => document.getElementById(i).getBoundingClientRect()); const ov = [];
       for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { const a = rs[i], b = rs[j]; if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) ov.push(ids[i] + '/' + ids[j]); }
       const off = ids.filter((i, k) => rs[k].top < 0 || rs[k].left < 0 || rs[k].bottom > H || rs[k].right > W);
       return { blocked: bad.slice(0, 8), nBlocked: bad.length, overlap: ov, offscreen: off }; });

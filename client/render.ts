@@ -68,6 +68,8 @@ export class Renderer {
   view = { speed: 0, onGround: true, reloadFrac: 0 };
   /** 0 = hip, 1 = fully scoped */
   zoom = 0; baseFov = 90; scopeFov = 30;
+  /** third-person view this frame: my own robot is drawn (id selfId) and shots/flash come from its gun, not the view model */
+  tp = false; selfId = -1;
 
   constructor(canvas: HTMLCanvasElement, private mobile: boolean) {
     // Frames go through the compositor in step with the display refresh (vsync). The 'desynchronized' low-latency
@@ -678,12 +680,16 @@ export class Renderer {
   localShot(eye: { x: number; y: number; z: number }, yaw: number, pitch: number): number {
     const o = [eye.x, eye.y, eye.z], d = aimDir(yaw, pitch);
     const { p, n } = this.impact(o, d);
-    const muzzle = new THREE.Vector3(0.16, -0.12, -0.9).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
+    const self = this.tp ? this.players.get(this.selfId) : undefined;
+    const muzzle = self // third person: the tracer leaves my robot's gun (the shot itself is still the eye ray above)
+      ? new THREE.Vector3(0.12, 1.26, -0.88).applyEuler(new THREE.Euler(0, yaw, 0)).add(new THREE.Vector3(eye.x, eye.y - EYE_HEIGHT, eye.z))
+      : new THREE.Vector3(0.16, -0.12, -0.9).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).add(new THREE.Vector3(eye.x, eye.y, eye.z));
     // white beam exactly as wide as the hit zone (AIM_PAD on each side), so what you see is what hits
     // glow as wide as the hit zone; starts a few metres out so it doesn't blot out the view right in front of the gun
     { const len = muzzle.distanceTo(p); if (len > 4) this.tracer(muzzle.clone().lerp(p, 3.5 / len), p, 0xffffff, AIM_PAD, 0.5, 170); }
     this.tracer(muzzle, p, 0xfff4c0, 0.022, 1, 170);       // bright core so it reads against the sky
     this.sparksAt(p, n); this.decalAt(p, n); this.puff(p, 0xffe27a, 0.45);
+    if (self) { self.flash.visible = true; self.flash.material.rotation = Math.random() * 6; self.flashT = 50; if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; } return p.distanceTo(new THREE.Vector3(eye.x, eye.y, eye.z)); }
     this.vmFlash.visible = true; this.vmFlash.material.rotation = Math.random() * 6; this.flashLife = 45;
     if (this.muzzleLight) { this.muzzleLight.position.copy(muzzle); this.muzzleLight.intensity = 6; }
     this.recoilV += 0.5; // short straight slide-back only: no muzzle climb, no camera shake
@@ -775,7 +781,6 @@ export class Renderer {
     this.renderer.info.reset();
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
-    this.renderer.clearDepth();
-    this.renderer.render(this.vmScene, this.vmCamera);
+    if (!this.tp) { this.renderer.clearDepth(); this.renderer.render(this.vmScene, this.vmCamera); } // third person: no first-person gun
   }
 }

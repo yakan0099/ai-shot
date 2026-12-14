@@ -22,6 +22,6 @@ step('start-up loading screen', 'node', ['test/loading.mjs', '/tmp']);
 let server = null;
 const up = await fetch('http://localhost:8080/').then(() => true, () => false);
 if (!up) { server = spawn('node', ['dist/server.mjs'], { cwd: root, stdio: 'ignore' }); await new Promise(r => setTimeout(r, 1500)); }
-try { step('browser smoke (PC + mobile)', 'node', ['test/browser.mjs', '/tmp']); step('story intro (PC + mobile)', 'node', ['test/intro.mjs', '/tmp']); } finally { server?.kill(); }
+try { step('browser smoke (PC + mobile)', 'node', ['test/browser.mjs', '/tmp']); step('story intro (PC + mobile)', 'node', ['test/intro.mjs', '/tmp']); step('first/third person view (PC)', 'node', ['test/view.mjs', '/tmp']); step('first/third person view (mobile)', 'node', ['test/view.mjs', '/tmp', 'mobile']); } finally { server?.kill(); }
 if (readFileSync(`${root}/docs/index.html`, 'utf8') !== readFileSync(`${root}/dist/standalone.html`, 'utf8')) { console.log('✗ docs/index.html is not the fresh build: cp dist/standalone.html docs/index.html'); process.exit(1); }
 console.log('\n✓ all pre-push checks passed');

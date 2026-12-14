@@ -1,6 +1,6 @@
 import { BUILD_TICKS, CHOICE_TICKS, NADE_FUSE, DEPLOY_DRONE_TICKS, DEPLOY_TICKS, DRONE_SPAWN_Y, DRONE_EYE, NADES, AIM_PAD, BREAK_TICKS, LIVES, BTN, EYE_HEIGHT, FOAM_MAX, HARDEN_TICKS, MAG_SIZE, MOVE_SPEED, RELOAD_TICKS, SCORE_TO_WIN, TICK_MS, WEAPON_RANGE } from '../shared/constants';
 import { aimDir, breakReady, raycastMap, rayPlayer, stepNade, throwNade } from '../shared/physics';
-let hzKey = -1; let crossState = '';
+let hzKey = -1; let crossState = ''; let reticleOff = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 import { EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
@@ -12,7 +12,8 @@ import { AimAssist } from './aimassist';
 import { Deploy } from './deploy';
 import { currentMap, mapId, TEAM_SPAWNS } from '../shared/map';
 import { setVolumes, sfxJump, sfxLand, sfxScope, sfxUi, sfxRespawn, sfxReloadDone, sfxImpact, sfxWhiz, sfxHeartbeat, sfxStreak, sfxWin, sfxLose, sfxWhoosh, sfxStepAt } from './audio';
-import { settings, onSettings, buildSettingsUI } from './settings';
+import { settings, onSettings, buildSettingsUI, setSetting } from './settings';
+import { tpCam } from './tpcam';
 import { orientButton, applySavedOrientation } from './orient';
 import { introWanted, showIntro } from './intro';
 import { initAudio, sfxEmpty, sfxHeadshotKill, sfxReload, sfxShot, sfxStep, sfxFoamHit, sfxHarden, sfxBreak, sfxBreakReady, sfxExplode, sfxLockedPulse, sfxSignalLost, sfxPickup, sfxThrow, sfxNadeBurst, sfxRam, sfxDroneDown, sfxDroneLaunch, droneHum, driveHum, sfxArmorShift, sfxDeploy, sfxBuild, sfxBuilt, sfxLock, sfxSpareUp } from './audio';
@@ -173,6 +174,11 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     else if (e.code === 'Digit2' || e.code === 'Numpad2') choose(true);
   });
   for (const [id, d] of [['chrobot', false], ['chdrone', true]] as const) $(id).addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); choose(d); });
+  // first / third person: V key or the 시점 button (saved like any setting; the settings screens have it too)
+  const toggleView = () => { setSetting('view', settings.view === 'tp' ? 'fp' : 'tp'); sfxUi(); };
+  addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleView(); });
+  $('viewbtn').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); toggleView(); });
+  onSettings((st) => { $('viewbtn').textContent = st.view === 'tp' ? '3인칭' : '1인칭'; });
   const onResize = () => r.resize(innerWidth, innerHeight);
   addEventListener('resize', onResize); onResize();
 
@@ -241,7 +247,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   const rs = { shots: 0, hits: 0, heads: 0, kills: 0 };
   const rangeStats = () => { $('rstat').innerHTML = `사격 <b>${rs.shots}</b> · 명중률 <b>${rs.shots ? Math.round(100 * rs.hits / rs.shots) : 0}%</b> · 헤드샷 <b>${rs.hits ? Math.round(100 * rs.heads / rs.hits) : 0}%</b> · 처치 <b>${rs.kills}</b>`; };
   if (range) {
-    buildSettingsUI($('rset'), input.isTouch, ['sens', 'touchSens', 'scopeSens', 'fov', 'assist']);
+    buildSettingsUI($('rset'), input.isTouch, ['sens', 'touchSens', 'scopeSens', 'fov', 'view', 'assist']);
     $('rangehud').querySelector('h3')!.addEventListener('click', () => $('rangehud').classList.toggle('open'));
     $('rreset').onclick = () => { rs.shots = rs.hits = rs.heads = rs.kills = 0; rangeStats(); };
     $('rgo').onclick = () => { sessionStorage.removeItem('aishot.next'); location.reload(); };
@@ -526,6 +532,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   net.onRespawn = (yaw) => {
     input.yaw = yaw; input.pitch = 0; prefSent = false;
     if (dep.active) { // touchdown: control is back this very frame
+      if (!net.pred.drone) { tpK = 1; landTp = LAND_TP_MS; } // the landing was shown from behind the shoulder: hold it, then go to the chosen view
       stopDeploy();
       if (net.pred.drone) sfxDroneLaunch(); else if (!landed) { sfxDeploy('land'); r.landDust(net.pred.x, net.pred.y, net.pred.z); }
       landed = false;
@@ -546,7 +553,9 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
 
   let loading = true; const loadDts: number[] = []; // start-up loading screen up: no input reaches the game
   const alive0 = () => net.self?.alive !== false;
-  const assist = new AimAssist();
+  const assist = input.isTouch ? new AimAssist().forTouch() : new AimAssist(); // touch: wider pick-up cone (user request)
+  // third-person blend (0 = eye .. 1 = behind the shoulder) and the short third-person hold after a drop-in landing
+  let tpK = settings.view === 'tp' ? 1 : 0, landTp = 0; const LAND_TP_MS = 650;
   let prevReload = 0;
   /** one simulation tick of local input: predict, send, and play the immediate feedback */
   const doTick = () => {
@@ -704,6 +713,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         r.view.speed = 0; r.view.onGround = true; r.view.reloadFrac = 0;
         r.updatePlayers(all.filter(q => q.id !== kv.id), kv.team, dt * sp);
         updateHurt(dt * sp);
+        r.tp = false;
         r.render(dt * sp, { x: kv.x, y: kv.y + EYE_HEIGHT, z: kv.z }, kv.yaw, kv.pitch, true);
       }
     }
@@ -749,6 +759,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         const pose = dep.update(dt);
         r.updatePlayers(remotes, net.myTeam, dt);
         updateHurt(dt);
+        r.tp = false;
         r.render(dt, pose, pose.yaw, pose.pitch, false, pose.roll);
       } else if (death) {
         death.t += dt;
@@ -770,14 +781,30 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         const lookYaw = Math.atan2(-lx, -lz), lookPitch = Math.atan2(ly, Math.hypot(lx, lz));
         const blend = Math.min(1, T / 0.5); // start from the first-person view
         const dyw = Math.atan2(Math.sin(lookYaw - input.yaw), Math.cos(lookYaw - input.yaw));
+        r.tp = false;
         r.render(dt * slow, cam, input.yaw + dyw * blend, input.pitch + (lookPitch - input.pitch) * blend, false);
       } else {
-        r.updatePlayers(remotes, net.myTeam, dt);
-        updateHurt(dt);
         // eye: drone camera; while rebuilding it rides the build head up to the new robot's eye height
         const bk = net.pred.build > 0 ? 1 - net.pred.build / BUILD_TICKS : 0;
         const eyeH = net.pred.build > 0 ? DRONE_EYE + (EYE_HEIGHT - DRONE_EYE) * bk : net.pred.drone ? DRONE_EYE : EYE_HEIGHT;
-        r.render(dt, { x: p.x, y: p.y + eyeH, z: p.z }, input.yaw, input.pitch, alive && !net.pred.drone);
+        const eye = { x: p.x, y: p.y + eyeH, z: p.z };
+        // third person (robot only; scoping pulls the camera back into the eye). Picture only: aim, shots and hits stay on the eye ray.
+        const robotUp = alive && !net.pred.drone && net.pred.build === 0;
+        landTp = Math.max(0, landTp - dt);
+        const tpWant = robotUp && (settings.view === 'tp' || landTp > 0) ? 1 - r.zoom : 0;
+        tpK = robotUp ? tpK + (tpWant - tpK) * Math.min(1, dt / 90) : 0;
+        if (tpK < 0.002) tpK = 0;
+        const cam = tpK > 0 ? tpCam(eye, input.yaw, input.pitch, tpK) : eye;
+        r.tp = Math.hypot(cam.x - eye.x, cam.y - eye.y, cam.z - eye.z) > 0.8; // far enough back to see my robot instead of the gun
+        r.selfId = net.id;
+        if (r.tp) {
+          const pr = net.pred;
+          r.updatePlayers([...remotes, { id: net.id, team: net.myTeam, x: p.x, y: p.y, z: p.z, yaw: input.yaw, pitch: input.pitch, alive: true,
+            foam: pr.foam | (pr.hard > 0 ? PF_HARD : 0) | (pr.frozen > 0 ? PF_FROZEN : 0) | (breakReady(pr) ? PF_READY : 0),
+            ft: pr.hard > 0 ? pr.hard : pr.frozen > 0 ? Math.min(255, Math.ceil(pr.frozen / 2)) : 0, drone: false, build: 0 }], net.myTeam, dt);
+        } else r.updatePlayers(remotes, net.myTeam, dt);
+        updateHurt(dt);
+        r.render(dt, cam, input.yaw, input.pitch, alive && !net.pred.drone && !r.tp);
       }
 
     }
@@ -792,7 +819,15 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
         // aiming at a set (immobilized) enemy: crosshair turns into a pulsing orange detonate mark; still-setting foam: pale (wait)
         const cs = aimed && (aimed.foam & PF_FROZEN) ? 'det' : aimed && (aimed.foam & PF_HARD) ? 'hold' : '';
         if (cs !== crossState) { crossState = cs; $('cross').className = cs; }
-        const rad = AIM_PAD / (Math.max(0.5, t) * Math.tan(r.camera.fov * Math.PI / 360)) * (innerHeight / 2);
+        // third person: the reticle sits where the eye ray (the real shot) lands, seen from the shoulder camera
+        let camD = t, off = '';
+        if (r.tp) {
+          const hx = o[0] + d[0] * t, hy = o[1] + d[1] * t, hz3 = o[2] + d[2] * t, cp = r.camera.position, sc = r.project(hx, hy, hz3);
+          camD = Math.hypot(hx - cp.x, hy - cp.y, hz3 - cp.z);
+          if (!sc.behind) off = `translate(${(sc.x - innerWidth / 2).toFixed(1)}px,${(sc.y - innerHeight / 2).toFixed(1)}px)`;
+        }
+        if (off !== reticleOff) { reticleOff = off; hz.style.transform = $('cross').style.transform = $('cdot').style.transform = off; }
+        const rad = AIM_PAD / (Math.max(0.5, camD) * Math.tan(r.camera.fov * Math.PI / 360)) * (innerHeight / 2);
         const size = Math.max(4, rad * 2);
         const key = Math.round(size * 2);
         if (key !== hzKey) { hzKey = key; hz.style.width = hz.style.height = size + 'px'; hz.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px'; $('cross').style.setProperty('--g', Math.max(3, size / 2 - 2) + 'px'); }

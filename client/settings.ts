@@ -10,8 +10,9 @@ export interface Settings {
   stats: boolean;     // network/fps line
   assist: boolean;    // fire-held aim assist
   deploy: boolean;    // drop-in scene while waiting to respawn
+  view: 'fp' | 'tp';  // first / third person (V key, 시점 button)
 }
-const DEF: Settings = { sens: 2.2, touchSens: 5.5, scopeSens: 1, volume: 0.8, sfx: 1, voice: true, fov: 90, stats: true, assist: true, deploy: true };
+const DEF: Settings = { sens: 2.2, touchSens: 5.5, scopeSens: 1, volume: 0.8, sfx: 1, voice: true, fov: 90, stats: true, assist: true, deploy: true, view: 'fp' };
 const KEY = 'aishot.settings';
 
 function load(): Settings {
@@ -40,6 +41,7 @@ const ROWS: Row[] = [
   { k: 'volume', label: '전체 음량', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
   { k: 'sfx', label: '효과음', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
   { k: 'voice', label: '헤드샷 음성' },
+  { k: 'view', label: '시점 (V)', opts: [['fp', '1인칭'], ['tp', '3인칭']] },
   { k: 'assist', label: '연사 에임 보정' },
   { k: 'deploy', label: '투입 연출' },
   { k: 'stats', label: '핑/FPS 표시' },

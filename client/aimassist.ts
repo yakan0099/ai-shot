@@ -11,6 +11,8 @@ import type { RemoteView } from './net';
 export class AimAssist {
   target = -1;
   acquireDeg = 7; keepDeg = 11; strength = 9; // strength: fraction of remaining error removed per second (exp)
+  /** touch screens (user request): a wider pick-up cone for thumb aiming. Same pull strength, so it never snaps harder. */
+  forTouch() { this.acquireDeg = 12; this.keepDeg = 17; return this; }
 
   reset() { this.target = -1; }
 

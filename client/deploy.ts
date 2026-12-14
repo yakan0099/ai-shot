@@ -1,10 +1,11 @@
 // Drop-in deployment (own design). Robot, 5s: the carrier flies over the arena, the bay powers up, the robot is
 // assembled module by module (crane and wall arms deliver each part, sparks at every joint), a system check, a
-// countdown, the hatch opens and it falls onto its landing spot, the camera entering its eyes before touchdown. Drone, 4s: unfolds on a sled, slides over the
+// countdown, the hatch opens and it falls onto its landing spot, the camera settling behind its shoulder (third person) for touchdown. Drone, 4s: unfolds on a sled, slides over the
 // hatch, drops and dives to the launch point. Purely visual: the server owns the timing (DEPLOY_TICKS) and picks
-// the landing spot DEPLOY_PICK_TICKS before touchdown; the last frame is exactly the first-person view at the
+// the landing spot DEPLOY_PICK_TICKS before touchdown; the last frame is exactly the third-person view at the
 // spawn and control returns the moment the server spawns the player. Built once, hidden when idle, and made only
 // of programs the renderer already uses (vertex-coloured Lambert/Basic, sprites, one line material).
+import { tpCam } from './tpcam';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DEPLOY_TICKS, DROP_FALL_TICKS, DROP_HEIGHT, DRONE_EYE, EYE_HEIGHT, TICK_MS } from '../shared/constants';
@@ -379,14 +380,15 @@ export class Deploy {
       const b = this.look(cam[0], cam[1], cam[2], rxp + this.fx * 2, ryp + 0.9 - 4 * (1 - u), rzp + this.fz * 2);
       lk = { yaw: lerpAng(a.yaw, b.yaw, k1), pitch: a.pitch + (b.pitch - a.pitch) * k1 };
     }
-    // 7. into the robot's eyes for the last metres: touchdown is seen in first person, facing the way it will fight
+    // 7. settle behind its shoulder for the last metres (user request): touchdown is seen in third person, already facing
+    // the way it will fight; the game camera takes over from this exact pose and then goes to the player's chosen view
     const k2 = ss(R.eye0, R.eye1, t);
     const dip = t >= R.land ? Math.sin(Math.PI * Math.min(1, (t - R.land) / (R.dur - R.land))) * 0.22 : 0; // impact bob
-    const ex = rxp, ey = (t >= R.land ? this.sy : ryp) + EYE_HEIGHT - dip, ez = rzp;
-    const f = { x: cam[0] + (ex - cam[0]) * k2, y: cam[1] + (ey - cam[1]) * k2, z: cam[2] + (ez - cam[2]) * k2,
+    const tc = tpCam({ x: rxp, y: (t >= R.land ? this.sy : ryp) + EYE_HEIGHT - dip, z: rzp }, this.yaw, 0, 1);
+    const f = { x: cam[0] + (tc.x - cam[0]) * k2, y: cam[1] + (tc.y - cam[1]) * k2, z: cam[2] + (tc.z - cam[2]) * k2,
       yaw: lerpAng(lk.yaw, this.yaw, k2), pitch: lk.pitch * (1 - k2) };
-    if (t >= R.dur) { f.x = this.sx; f.y = this.sy + EYE_HEIGHT; f.z = this.sz; }
-    this.robot.visible = k2 < 0.4;
+    if (t >= R.dur) { const e = tpCam({ x: this.sx, y: this.sy + EYE_HEIGHT, z: this.sz }, this.yaw, 0, 1); f.x = e.x; f.y = e.y; f.z = e.z; }
+    this.robot.visible = true;
     this.moveStreaks(f.x, f.y, f.z, vy, dt, fall);
     const roll = Math.sin(t * 9) * 0.02 * fall;
     return { ...f, roll: roll * (1 - k2), done: this.t >= R.dur };
