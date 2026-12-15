@@ -14,7 +14,15 @@ export class AimAssist {
   /** touch screens (user request): a wider pick-up cone for thumb aiming. Same pull strength, so it never snaps harder. */
   forTouch() { this.acquireDeg = 14; this.keepDeg = 19; return this; } // 2x the PC pick-up cone (user request)
 
-  reset() { this.target = -1; }
+  /** the target's angular velocity as seen from the eye (rad/s, low-passed), so the pull moves WITH a moving target
+   *  instead of trailing it: a pure "remove a fraction of the error per second" pull lags a strafing robot by
+   *  speed/strength (5.67 m/s / 9 = ~60 cm, measured: on the head only ~10% of the time). */
+  private rate = { id: -1, yaw: 0, pitch: 0, vy: 0, vp: 0 };
+  /** fastest the proportional pull may turn the view (rad/s): the PC cone edge x strength (7 deg x 9 = 63 deg/s).
+   *  The wider touch / third-person cones then pick up from further out without snapping harder. */
+  maxPull = 7 * Math.PI / 180 * 9;
+
+  reset() { this.target = -1; this.rate.id = -1; }
 
   /** cam: where the picture is drawn from when it isn't the eye (third person). The cone is then judged as the player sees it:
    *  the angle, seen from the camera, between the target's head and the crosshair (the eye ray at the target's distance).
@@ -46,9 +54,23 @@ export class AimAssist {
       const score = r.id === this.target ? ang * 0.6 : ang; // prefer the current target (no flicking between enemies)
       if (!best || score < best.ang) best = { id: r.id, dy, dp, ang: score };
     }
-    if (!best) { this.target = -1; return null; }
+    if (!best) { this.reset(); return null; }
     this.target = best.id;
-    const k = 1 - Math.exp(-this.strength * dtMs / 1000);
-    return { yaw: yaw + best.dy * k, pitch: pitch + best.dp * k };
+    // follow the target's motion (feed-forward): measured from frame to frame where the head is, as seen from the eye,
+    // so the player's own strafing is covered too. Low-passed (~40 ms) and reset on a jump (respawn, correction snap).
+    const wy = yaw + best.dy, wp = pitch + best.dp, rt = this.rate;
+    if (rt.id === best.id && dtMs > 0) {
+      let ry = wy - rt.yaw; ry = Math.atan2(Math.sin(ry), Math.cos(ry)); const rp = wp - rt.pitch;
+      if (Math.hypot(ry, rp) > 0.06) { rt.vy = 0; rt.vp = 0; }
+      else { const f = Math.min(1, dtMs / 40); rt.vy += (ry / dtMs * 1000 - rt.vy) * f; rt.vp += (rp / dtMs * 1000 - rt.vp) * f; }
+    } else { rt.vy = 0; rt.vp = 0; }
+    rt.id = best.id; rt.yaw = wy; rt.pitch = wp;
+    const s = dtMs / 1000, cap = 3; // rad/s: nothing on the map crosses the view faster at assist range
+    const ffy = Math.max(-cap, Math.min(cap, rt.vy)) * s, ffp = Math.max(-cap, Math.min(cap, rt.vp)) * s;
+    // proportional pull on what is left after following, capped in speed
+    const k = 1 - Math.exp(-this.strength * s);
+    let py = best.dy * k, pp = best.dp * k; const pm = Math.hypot(py, pp), lim = this.maxPull * s;
+    if (pm > lim) { py *= lim / pm; pp *= lim / pm; }
+    return { yaw: yaw + py + ffy, pitch: Math.max(-1.5, Math.min(1.5, pitch + pp + ffp)) };
   }
 }

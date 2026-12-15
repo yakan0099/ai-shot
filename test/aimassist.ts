@@ -24,4 +24,20 @@ ok(!run(enemy(PF_FROZEN, true)), 'downed drone: not tracked');
   const far = new AimAssist().update(16, me, yaw + 20 * Math.PI / 180, pit, near, cam);
   ok(!far, 'third person: far outside the cone is still ignored');
 }
+{ // a strafing robot (full speed, turning back every second): the pull must move WITH it, not trail behind (v2.1.3)
+  const track = (fps: number, dist: number, touch = false) => {
+    const a = touch ? new AimAssist().forTouch() : new AimAssist(), dt = 1000 / fps; let y = yaw, p = Math.atan2(0.03, dist), t = 0, on = 0, n = 0, maxStep = 0;
+    for (let i = 0; i < fps * 4; i++) {
+      t += dt; const ph = (t / 1000) % 2, off = ph < 1 ? -1 + 2 * ph : 3 - 2 * ph, z = me.z + off * 5.67 / 2;
+      const r = a.update(dt, me, y, p, [{ team: 1, id: 9, x: me.x + dist, y: 0, z, yaw: 0, pitch: 0, alive: true, foam: 0, ft: 0, drone: false, build: 0 }] as any);
+      if (r) { maxStep = Math.max(maxStep, Math.hypot(r.yaw - y, r.pitch - p) * 1000 / dt); y = r.yaw; p = r.pitch; }
+      if (t > 500) { let d = Math.atan2(-dist, -(z - me.z)) - y; d = Math.atan2(Math.sin(d), Math.cos(d)); n++; if (Math.abs(Math.sin(d)) * dist < 0.28) on++; }
+    }
+    return { on: on / n, maxStep };
+  };
+  for (const fps of [60, 144]) for (const d of [8, 15]) { const r = track(fps, d); ok(r.on > 0.95, `${fps} fps, strafing enemy at ${d} m: crosshair on the head ${(100 * r.on).toFixed(0)}% of the time (was ~10%)`); }
+  const r = track(60, 15, true); ok(r.on > 0.95, `touch: on the head ${(100 * r.on).toFixed(0)}%`);
+  const snap = (touch: boolean) => { const a = touch ? new AimAssist().forTouch() : new AimAssist(); const res = a.update(16, me, yaw + 13 * Math.PI / 180, 0.05, enemy(0))!; return Math.abs(res.yaw - yaw - 13 * Math.PI / 180) / 0.016 * 180 / Math.PI; };
+  ok(snap(true) <= 7 * 9 + 0.5, `touch 13 deg off: turns at ${snap(true).toFixed(0)} deg/s, no faster than the PC cone edge (63)`);
+}
 console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);
