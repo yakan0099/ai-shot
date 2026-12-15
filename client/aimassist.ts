@@ -18,11 +18,17 @@ export class AimAssist {
    *  instead of trailing it: a pure "remove a fraction of the error per second" pull lags a strafing robot by
    *  speed/strength (5.67 m/s / 9 = ~60 cm, measured: on the head only ~10% of the time). */
   private rate = { id: -1, yaw: 0, pitch: 0, vy: 0, vp: 0 };
+  /** the player's own turning since the last assisted frame (rad/s, low-passed ~30 ms): the assist only adds what the
+   *  hand isn't already doing, and never pulls against a hand that is turning away (v2.1.4: v2.1.3 added the follow
+   *  on top of a player who was already tracking = the view turned ~2x and overshot, and the pull held a 60 deg/s turn away) */
+  private hand = { ok: false, yaw: 0, pitch: 0, vy: 0, vp: 0 };
   /** fastest the proportional pull may turn the view (rad/s): the PC cone edge x strength (7 deg x 9 = 63 deg/s).
    *  The wider touch / third-person cones then pick up from further out without snapping harder. */
   maxPull = 7 * Math.PI / 180 * 9;
+  /** low-pass time (ms) for both the target's and the hand's turning rate: the same lag on both so they cancel when the hand tracks */
+  tau = 90;
 
-  reset() { this.target = -1; this.rate.id = -1; }
+  reset() { this.target = -1; this.rate.id = -1; this.hand.ok = false; }
 
   /** cam: where the picture is drawn from when it isn't the eye (third person). The cone is then judged as the player sees it:
    *  the angle, seen from the camera, between the target's head and the crosshair (the eye ray at the target's distance).
@@ -62,15 +68,27 @@ export class AimAssist {
     if (rt.id === best.id && dtMs > 0) {
       let ry = wy - rt.yaw; ry = Math.atan2(Math.sin(ry), Math.cos(ry)); const rp = wp - rt.pitch;
       if (Math.hypot(ry, rp) > 0.06) { rt.vy = 0; rt.vp = 0; }
-      else { const f = Math.min(1, dtMs / 40); rt.vy += (ry / dtMs * 1000 - rt.vy) * f; rt.vp += (rp / dtMs * 1000 - rt.vp) * f; }
+      else { const f = Math.min(1, dtMs / this.tau); rt.vy += (ry / dtMs * 1000 - rt.vy) * f; rt.vp += (rp / dtMs * 1000 - rt.vp) * f; }
     } else { rt.vy = 0; rt.vp = 0; }
     rt.id = best.id; rt.yaw = wy; rt.pitch = wp;
-    const s = dtMs / 1000, cap = 3; // rad/s: nothing on the map crosses the view faster at assist range
-    const ffy = Math.max(-cap, Math.min(cap, rt.vy)) * s, ffp = Math.max(-cap, Math.min(cap, rt.vp)) * s;
-    // proportional pull on what is left after following, capped in speed
+    const s = dtMs / 1000, cap = 3, hd = this.hand; // cap rad/s: nothing on the map crosses the view faster at assist range
+    if (hd.ok && dtMs > 0) {
+      let uy = yaw - hd.yaw; uy = Math.atan2(Math.sin(uy), Math.cos(uy)); const f = Math.min(1, dtMs / this.tau);
+      hd.vy += (uy / s - hd.vy) * f; hd.vp += ((pitch - hd.pitch) / s - hd.vp) * f;
+    } else { hd.vy = 0; hd.vp = 0; }
+    // follow: per axis, only the part of the target's motion the hand isn't already covering (none against the hand)
+    const follow = (tr: number, ur: number) => { tr = Math.max(-cap, Math.min(cap, tr)); const along = ur * Math.sign(tr); return Math.sign(tr) * Math.max(0, Math.abs(tr) - Math.max(0, along)) * (along < 0 ? 0 : 1); };
+    const ffy = follow(rt.vy, hd.vy) * s, ffp = follow(rt.vp, hd.vp) * s;
+    // proportional pull on what is left, capped in speed; fades out when the hand turns away from the target (0 at >= 30 deg/s)
     const k = 1 - Math.exp(-this.strength * s);
     let py = best.dy * k, pp = best.dp * k; const pm = Math.hypot(py, pp), lim = this.maxPull * s;
     if (pm > lim) { py *= lim / pm; pp *= lim / pm; }
-    return { yaw: yaw + py + ffy, pitch: Math.max(-1.5, Math.min(1.5, pitch + pp + ffp)) };
+    const em = Math.hypot(best.dy, best.dp) || 1, away = -(hd.vy * best.dy + hd.vp * best.dp) / em; // rad/s away from the target
+    { // relative to the target: a hand slightly over-tracking a strafing robot still gets pulled back onto it
+      const rel = -((hd.vy - rt.vy) * best.dy + (hd.vp - rt.vp) * best.dp) / em;
+      if (away > 0 && rel > 0.15) { const g = Math.max(0, 1 - (rel - 0.15) / 0.45); py *= g; pp *= g; } }
+    const out = { yaw: yaw + py + ffy, pitch: Math.max(-1.5, Math.min(1.5, pitch + pp + ffp)) };
+    hd.ok = true; hd.yaw = out.yaw; hd.pitch = out.pitch;
+    return out;
   }
 }
