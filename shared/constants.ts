@@ -45,6 +45,9 @@ export const DROP_HEIGHT = 55;
 /** total wait after a loss: choice + drop-in (robot) / choice + launch (drone) */
 export const RESPAWN_TICKS = CHOICE_TICKS + DEPLOY_TICKS;
 export const MAX_REWIND_TICKS = 30; // 500ms
+/** hits are ignored this long after a spawn (2s) / a wreck rebuild (1s), or until the player fires */
+export const SPAWN_PROTECT_TICKS = 120;
+export const BUILT_PROTECT_TICKS = 60;
 export const WEAPON_RANGE = 200;
 /** extra hitbox margin for human shooters (aim forgiveness; no recoil/spread exists) */
 export const AIM_PAD = 0.1;

@@ -256,7 +256,7 @@ export function sfxHeadshotKill() {
     clang(o, t + 0.01, 980, 0.45, 0.14); relay(o, t + 0.12, 0.35, 1600); // helmet plate rings, confirm thunk
   }
   if (!vol.voice) return;
-  if (ctx && voiceBuf && voiceBus) { const src = ctx.createBufferSource(); src.buffer = voiceBuf; src.connect(voiceBus); src.start(ctx.currentTime + 0.03); return; }
+  if (ctx && voiceBuf && voiceBus) { const src = ctx.createBufferSource(); src.buffer = voiceBuf; src.connect(voiceBus); src.start(); return; } // now: the voice is part of the hit, not after it
   try {
     const ss = window.speechSynthesis; if (!ss || vol.master <= 0) return;
     voicePick ??= pickVoice(); if (!voicePick) return;

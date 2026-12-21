@@ -2,8 +2,9 @@ import { BUILD_TICKS, CHOICE_TICKS, NADE_FUSE, DEPLOY_DRONE_TICKS, DEPLOY_TICKS,
 import { aimDir, breakReady, raycastMap, rayPlayer, stepNade, throwNade } from '../shared/physics';
 let hzKey = -1; let crossState = ''; let reticleOff = '';
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-import { EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, HIT_HARDEN, hitStacks, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
+import { EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, HIT_HARDEN, hitStacks, GameEvent, PF_FROZEN, PF_HARD, PF_READY, pfStacks } from '../shared/protocol';
 import { ClientNet, Transport } from './net';
+import { HitPredictor } from './hitpredict';
 import type { LinkParams } from './linksim';
 import { InputState } from './input';
 import { Renderer } from './render';
@@ -274,7 +275,34 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     return { dist: Math.hypot(dx, dz), pan: -Math.sin(Math.atan2(-dx, -dz) - input.yaw) };
   };
   const tc = (id: number) => (net.roster.get(id)?.team ?? -1) === net.myTeam ? 'b' : 'r'; // my team blue, enemy red
+  // my own shots are judged on this client the moment they fire (same rules as the server) so the hit marker,
+  // headshot and foam show with zero delay; the server's EV_HIT then only confirms (see client/hitpredict.ts)
+  const hitPred = new HitPredictor(net, () => performance.now()); hitPred.noShield = range; (window as any).__hitPred = hitPred;
+  /** my shot hit (predicted now, or the server's word when it disagreed / wasn't predicted): marker, sounds, victim foam */
+  const myHitFx = (e: GameEvent) => {
+    if (e.c & HIT_DOWN) { hitMark('show lock'); sfxFoamHit(5, false); killNote(`드론 격추 · ${nameOf(e.b)}`, 'lock'); return; }
+    const head = !!(e.c & 1), stacks = hitStacks(e.c), harden = !!(e.c & HIT_HARDEN), detonate = stacks === 0;
+    if (!detonate) {
+      hitMark(harden ? 'show lock' : head ? 'show head' : 'show');
+      sfxFoamHit(stacks, head);
+      if (harden && head) headshotFx();
+      if (harden) killNote(head ? `헤드샷 경화 · ${nameOf(e.b)}` : `경화 · ${nameOf(e.b)}`, 'lock');
+    } else hitMark(head ? 'show head' : 'show'); // hit on a hardened robot: it blows up (the explosion itself is the server's)
+    r.hitPuff(e.b, head, net.pred, stacks, harden);
+    if (harden) { const pl = placeOf(e.b); sfxHarden(Math.max(1, pl.dist), pl.pan); }
+  };
+  (window as any).__hitLog = [] as any[];
   net.onEvent = (e) => {
+    if (e.type === EV_HIT && e.a === net.id && !(e.c & (HIT_NADE | HIT_RAM))) { // my shot: shown already if predicted
+      const m = hitPred.confirm(e), w = window as any;
+      if (m.pred) { w.__hitLog.push({ ms: performance.now() - m.pred.at, kind: m.kind, head: !!(e.c & 1) }); if (w.__hitLog.length > 200) w.__hitLog.shift(); }
+      rs.hits++; if (e.c & 1) rs.heads++; if (range) rangeStats();
+      if (m.kind !== 'same') myHitFx(e);
+      if (!(e.c & HIT_DOWN)) return;
+      // a drone shot down: the fall and its sound are the server's
+      const q = remotesNow.get(e.b); if (q) r.puff({ x: q.x, y: q.y + 0.2, z: q.z }, 0xffd21f, 0.9);
+      const pl = placeOf(e.b); sfxDroneDown(pl.dist, pl.pan); return;
+    }
     if (e.type === EV_HIT && (e.c & HIT_DOWN)) { // a drone was shot down
       if (e.a === net.id) { rs.hits++; hitMark('show lock'); sfxFoamHit(5, false); killNote(`드론 격추 · ${nameOf(e.b)}`, 'lock'); }
       const q = e.b === net.id ? net.pred : remotesNow.get(e.b); if (q) r.puff({ x: q.x, y: q.y + 0.2, z: q.z }, 0xffd21f, 0.9);
@@ -493,6 +521,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
   };
   let remotesNow = new Map<number, any>();
   net.onRemoteFire = (id) => {
+    hitPred.remoteFired(id);
     const p = remotesNow.get(id); if (!p) return;
     r.remoteShot(p);
     const me = net.pred, dx = p.x - me.x, dz = p.z - me.z;
@@ -564,6 +593,8 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
       if (fired) {
         const dist = r.localShot({ x: net.pred.x, y: net.pred.y + EYE_HEIGHT, z: net.pred.z }, input.yaw, input.pitch);
         sfxShot(0, 0.15); sfxImpact(dist); rs.shots++; if (range) rangeStats();
+        const hp = hitPred.predict(); // instant hit feedback (server confirms later)
+        if (hp) myHitFx({ type: EV_HIT, a: net.id, b: hp.victim, c: hp.c });
       }
       // jump / land
       const g = net.pred.onGround;
@@ -626,6 +657,7 @@ async function start(mode: 'local' | 'online' | 'range', note = '', wsT: Transpo
     net.update(dt);
     const remotes = net.remotes();
     remotesNow.clear(); for (const q of remotes) remotesNow.set(q.id, q);
+    hitPred.observe(remotes);
 
     document.body.classList.toggle('firing', !paused && !killcam && alive0() && !net.pred.drone && !!(input.buttons() & BTN.FIRE));
     // fire-held aim assist (tracks the enemy nearest the crosshair)

@@ -19,6 +19,7 @@ step('maps', 'node', ['dist/maps.mjs']);
 step('foam rules', 'node', ['dist/foam.mjs']);
 step('aim assist rules (incl. third person)', 'node', ['dist/aimassist.mjs']);
 if (step('frame-rate cap (fpscap)', 'node', ['test/fpscap.mjs'], [0, 2]) === 2) console.log('  (machine too slow to judge the frame rate: run it on a faster machine before release)');
+step('instant hit feedback (press -> marker, ping 80)', 'node', ['test/hitfeedback.mjs', '80', '5']);
 step('start-up loading screen', 'node', ['test/loading.mjs', '/tmp']);
 let server = null;
 const up = await fetch('http://localhost:8080/').then(() => true, () => false);

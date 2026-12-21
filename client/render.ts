@@ -174,6 +174,10 @@ export class Renderer {
    *  drones, wrecks, the view model). Uses the browser's parallel shader compile, so the page stays responsive and the
    *  first drop-in / first enemy on screen never stalls on a shader build. */
   async warmup(ms = 4000) {
+    // hit effects (foam droplets, splats, burst/puff pools) exist from the start so their shaders compile here, in the
+    // menu, and not on the frame of the first hit (a one-off hitch right when the hit should register)
+    if (!this.bloodGeo.attributes.position) this.initBlood();
+    for (let i = 0; i < 8; i++) this.puff({ x: 0, y: -40, z: 0 }, 0xffffff, 0.1); // fills the pool (they fade out unseen)
     const tmp: THREE.Object3D[] = [];
     for (const mate of [0, 1]) for (const lod of [0, 1]) { const G = robotGeo(mate, lod); tmp.push(new THREE.Mesh(G.body, this.playerMat), new THREE.Mesh(G.glow, glowMat)); }
     tmp.push(new THREE.Mesh(droneGeo(0).body, robotMaterial(this.pbr)), new THREE.Mesh(scrapGeo(), this.playerMat));

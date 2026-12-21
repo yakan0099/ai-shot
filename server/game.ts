@@ -2,10 +2,9 @@ import {
   BUILD_TICKS, DRONE_HEIGHT, DRONE_RAM_R, DRONE_SPAWN_Y, NADE_FUSE, NADE_R, PLAYER_HALF_W, PLAYER_HEIGHT,
   LIVES, MAX_SCRAPS, SCRAP_PICK_R, SCRAP_DRONE_R, SCRAP_DRONE_H, TEAM_SIZE, SCORE_TO_WIN, ROUND_END_TICKS, AIM_PAD, KNOCKBACK,
   SPOT_EVERY, SPOT_LINGER, SPOT_RANGE, DRONE_EYE,
-  BTN, CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, SNAPSHOT_EVERY, WEAPON_RANGE,
+  BTN, CHOICE_TICKS, DEPLOY_DRONE_TICKS, DEPLOY_PICK_TICKS, DEPLOY_TICKS, EYE_HEIGHT, MAX_PLAYERS, MAX_REWIND_TICKS, SNAPSHOT_EVERY, SPAWN_PROTECT_TICKS, BUILT_PROTECT_TICKS, WEAPON_RANGE,
 } from '../shared/constants';
 import { MAP_BOXES, MAPS, TEAM_SPAWNS, useMap } from '../shared/map';
-const SPAWN_PROTECT_TICKS = 120;
 import { aimDir, applyFoamHit, breakReady, eyePos, foamTick, Input, NadeState, newState, PState, raycastMap, rayPlayer, stepNade, stepPlayer, throwNade } from '../shared/physics';
 import {
   C_CHOICE, C_HELLO, C_INPUT, C_PING, decodeC2S, encodePong, encodeRoster, encodeSnapshot, encodeWelcome, EV_BREAK, EV_BUILT, EV_HIT, EV_KILL, EV_NADE, EV_PICKUP, EV_RAM, HIT_DOWN, HIT_HEAD, HIT_NADE, HIT_RAM, KILL_CRASH, KILL_DRONE, NadeSnap, Scrap,
@@ -224,7 +223,7 @@ export class Game {
         const wasFrozen = p.state.frozen > 0, nadesBefore = p.state.nades, wasBuild = p.state.build > 0;
         const fired = stepPlayer(p.state, inp);
         if (wasFrozen && p.state.frozen === 0) this.pendingEvents.push({ type: EV_BREAK, a: p.id, b: 0, c: 0 });
-        if (wasBuild && p.state.build === 0 && !p.state.drone) { p.out = false; p.protect = 60; p.downBy = -1; this.pendingEvents.push({ type: EV_BUILT, a: p.id, b: 0, c: 0 }); }
+        if (wasBuild && p.state.build === 0 && !p.state.drone) { p.out = false; p.protect = BUILT_PROTECT_TICKS; p.downBy = -1; this.pendingEvents.push({ type: EV_BUILT, a: p.id, b: 0, c: 0 }); }
         if (fired) { p.fired = true; p.protect = 0; this.fire(p, inp); }
         if (p.state.nades < nadesBefore) { // grenade out: same launch the thrower's client predicted
           p.protect = 0;
