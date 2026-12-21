@@ -75,12 +75,13 @@ function hose(pts: number[][], r: number, color: number, rib: number) {
   return out;
 }
 
-// v2.0 "Reentry" frame (from the owner's concept art, Reentry_v11.pdf): near-black graphite armour with light-grey
-// matte accent panels, a tall smooth head with three stacked sensor lights, a big foam-agent canister on the back with
-// a yellow sight window and a ribbed hose, and a glowing team arm band on each upper arm. Team colour lives in the
-// glow (arm bands, head lights, chest core, back strips) so red vs blue still reads at a glance.
-const C = { base: 0x2a2f37, panel: 0x3a4049, deep: 0x15181c, metal: 0x474e58, joint: 0x1c2025, chrome: 0xa9b1bb, accent: 0x868c95 };
-METAL.set(C.base, 0.8).set(C.panel, 0.72).set(C.deep, 0.55).set(C.metal, 0.95).set(C.joint, 0.9).set(C.chrome, 1).set(C.accent, 0.3);
+// v2.2 "Warden Mk.II" frame (owner's reference image, own styling): glossy black-iron armour, an angular helmet with two
+// slanted glowing eye slits, a hexagonal chest core, exposed mechanical ribs / muscle bundles / pistons between the plates,
+// layered pauldrons, a segmented abdomen and a slim, long-limbed humanoid build. The foam-agent canister stays on the back
+// (compact). Team colour lives in the glow (eyes, chest core, arm bands, pauldron edges, back strips) so red vs blue reads
+// at a glance; the armour itself is the same black iron for both teams.
+const C = { base: 0x30353d, panel: 0x3a4048, deep: 0x16191d, metal: 0x474d56, joint: 0x1c1f24, chrome: 0xa3abb4, accent: 0x9a7438, muscle: 0x23272c };
+METAL.set(C.base, 0.84).set(C.panel, 0.78).set(C.deep, 0.6).set(C.metal, 0.95).set(C.joint, 0.9).set(C.chrome, 1).set(C.accent, 0.95).set(C.muscle, 0.5);
 const TEAM = [0xff3b30, 0x3d9bff];        // glow: enemy red, my team blue
 const TEAM_PAINT = [0x8f1f1a, 0x1b4fb8];  // deep candy-metallic paint (drones)
 METAL.set(TEAM_PAINT[0], 0.72).set(TEAM_PAINT[1], 0.72);
@@ -90,98 +91,122 @@ export interface RobotGeo { body: THREE.BufferGeometry; leg: THREE.BufferGeometr
 export interface RobotParts { core: THREE.BufferGeometry; chest: THREE.BufferGeometry; shoulderL: THREE.BufferGeometry; shoulderR: THREE.BufferGeometry; head: THREE.BufferGeometry; armR: THREE.BufferGeometry; armL: THREE.BufferGeometry; tank: THREE.BufferGeometry; launcher: THREE.BufferGeometry;
   glowHead: THREE.BufferGeometry; glowChest: THREE.BufferGeometry; glowShoulders: THREE.BufferGeometry; glowTank: THREE.BufferGeometry; glowLauncher: THREE.BufferGeometry; leg: THREE.BufferGeometry; legUpper: THREE.BufferGeometry; legLower: THREE.BufferGeometry; poseArm: THREE.BufferGeometry; poseFist: THREE.BufferGeometry; }
 const cache: (RobotGeo | null)[] = [null, null, null, null];
-/** building the far-away version (plain boxes, ~10x fewer triangles) */
+/** building the far-away version (plain boxes, ~7x fewer triangles) */
 let LOW = false;
 const partCache: (RobotParts | null)[] = [null, null];
+/** layered pauldron on side s (1 = right, -1 = left): three stacked plates stepping down and out */
+function pauldron(s: number) {
+  return [plate(0.2, 0.11, 0.24, C.base, 0.315 * s, 1.445, 0, 0, 0, -0.28 * s, 0.85, 2),                       // top shell
+    plate(0.175, 0.075, 0.225, C.panel, 0.355 * s, 1.385, 0, 0, 0, -0.5 * s, 0.85),                            // second layer
+    plate(0.13, 0.065, 0.2, C.base, 0.385 * s, 1.33, 0, 0, 0, -0.72 * s, 0.85), joint(0.065, 0.09, C.joint, 0.28 * s, 1.36, 0),
+    ...(LOW ? [] : [box(0.13, 0.008, 0.012, C.accent, 0.318 * s, 1.47, -0.122, 0, 0, -0.28 * s),                // brass edge trim
+      ...[0, 1, 2].map(i => box(0.06, 0.006, 0.014, C.deep, 0.3 * s, 1.497, -0.05 + i * 0.03, 0, 0, -0.28 * s))])]; // vent slits
+}
+/** arm from shoulder sh via elbow el to hand ha on side s: thin exposed upper arm with a piston, armoured gauntlet */
+function arm(sh: number[], el: number[], ha: number[], s: number) {
+  return [seg(sh, el, 0.085, 0.09, C.deep, 0.85), joint(0.05, 0.11, C.joint, el[0], el[1], el[2]), seg(el, ha, 0.11, 0.11, C.base, 0.75), plate(0.085, 0.09, 0.1, C.deep, ha[0], ha[1], ha[2]),
+    seg([sh[0] + 0.045 * s, sh[1] - 0.05, sh[2]], [el[0] + 0.05 * s, el[1] + 0.03, el[2]], 0.03, 0.09, C.panel, 0.85),          // outer upper-arm plate
+    ...(LOW ? [] : [tube([sh[0] - 0.01 * s, sh[1] - 0.06, sh[2] - 0.05], [el[0], el[1] + 0.03, el[2] - 0.04], 0.012, C.chrome, 6), // biceps piston rod
+      tube([sh[0] - 0.035 * s, sh[1] - 0.05, sh[2] + 0.03], [el[0] - 0.02 * s, el[1] + 0.04, el[2] + 0.03], 0.022, C.muscle, 6), // muscle bundle
+      seg([el[0] + 0.055 * s, el[1] + 0.01, el[2] - 0.02], [ha[0] + 0.05 * s, ha[1] + 0.02, ha[2] + 0.06], 0.028, 0.085, C.panel, 0.7), // gauntlet blade
+      seg([el[0], el[1] - 0.045, el[2] - 0.0], [ha[0], ha[1] - 0.04, ha[2] + 0.07], 0.06, 0.03, C.panel, 0.8)])];                    // gauntlet underside
+}
 /** Robot-local: feet at y 0, facing -z; legs are hip-relative (pivot y 0.8). */
 function partLists(mate: number) {
-  const acc = C.accent, glowC = TEAM[mate];
+  const glowC = TEAM[mate];
   // arm chains: shoulder -> elbow -> hand on the launcher grip / foregrip
   const shR = [0.3, 1.36, 0.0], elR = [0.33, 1.13, -0.1], haR = [0.22, 1.19, -0.33];
   const shL = [-0.3, 1.36, 0.0], elL = [-0.3, 1.14, -0.17], haL = [-0.08, 1.24, -0.47];
-  const thigh = [plate(0.17, 0.4, 0.19, C.base, 0, -0.2, 0, 0, 0, 0, 0.7, 2), box(0.03, 0.24, 0.012, C.deep, 0, -0.2, -0.085), joint(0.07, 0.2, C.joint, 0, -0.01, 0),
-    plate(0.1, 0.22, 0.04, acc, 0, -0.17, -0.098, 0.05, 0, 0, 0.8),                                        // grey front thigh panel
+  const thigh = [plate(0.13, 0.4, 0.15, C.deep, 0, -0.2, 0, 0, 0, 0, 0.75), joint(0.07, 0.2, C.joint, 0, -0.01, 0),
+    plate(0.15, 0.3, 0.05, C.base, 0, -0.17, -0.08, 0.05, 0, 0, 0.72, 2),                                          // front thigh armour
+    plate(0.035, 0.28, 0.14, C.panel, 0.075, -0.2, 0.0, 0, 0, 0.04, 0.8),                                          // outer thigh plate
     ...(LOW ? [] : [
-      plate(0.035, 0.26, 0.13, C.panel, 0.09, -0.22, 0.01, 0, 0, 0, 0.8), plate(0.035, 0.26, 0.13, C.panel, -0.09, -0.22, 0.01, 0, 0, 0, 0.8), // side armour
-      cyl(0.011, 0.26, C.chrome, 0, -0.22, 0.105, 0, 0, 8), plate(0.045, 0.06, 0.045, C.joint, 0, -0.1, 0.1), // rear hydraulic ram
-      box(0.1, 0.008, 0.012, C.deep, 0, -0.29, -0.094)])];
+      plate(0.03, 0.24, 0.12, C.panel, -0.075, -0.21, 0.0, 0, 0, -0.04, 0.8),                                      // inner thigh plate
+      tube([0.03, -0.05, 0.075], [0.02, -0.36, 0.07], 0.024, C.muscle, 6), tube([-0.03, -0.05, 0.075], [-0.02, -0.36, 0.07], 0.024, C.muscle, 6), // hamstring bundles
+      cyl(0.011, 0.26, C.chrome, 0, -0.22, 0.1, 0, 0, 6), plate(0.045, 0.06, 0.045, C.joint, 0, -0.1, 0.095),      // rear hydraulic ram
+      plate(0.12, 0.07, 0.045, C.panel, 0, -0.06, -0.085, 0.1), box(0.1, 0.006, 0.012, C.deep, 0, -0.26, -0.108),
+      box(0.006, 0.2, 0.012, C.accent, 0.094, -0.2, -0.02, 0, 0, 0.04)])];                                          // brass seam
   const lower = [
     joint(0.06, 0.15, C.joint, 0, -0.41, 0.0),                          // knee drum
-    plate(0.12, 0.1, 0.07, C.panel, 0, -0.41, -0.07, -0.2),             // knee cap
-    plate(0.12, 0.36, 0.14, C.base, 0, -0.59, 0.02, 0, 0, 0, 0.7),       // shin
-    plate(0.1, 0.16, 0.07, C.panel, 0, -0.52, 0.07, -0.1, 0, 0, 0.7),  // calf armour
-    plate(0.085, 0.24, 0.04, acc, 0, -0.57, -0.063, 0.06),              // grey shin guard
-    cyl(0.018, 0.22, C.chrome, 0, -0.56, 0.11, 0, 0, 8),               // calf piston (chrome rod)
-    plate(0.05, 0.12, 0.05, C.joint, 0, -0.47, 0.11),                  // piston housing
+    plate(0.11, 0.12, 0.07, C.base, 0, -0.41, -0.075, -0.25, 0, 0, 0.6), // pointed knee cap
+    plate(0.1, 0.36, 0.12, C.deep, 0, -0.59, 0.02, 0, 0, 0, 0.75),      // shin frame
+    plate(0.125, 0.18, 0.05, C.base, 0, -0.52, -0.07, 0.08, 0, 0, 0.85), // upper shin guard
+    plate(0.115, 0.17, 0.05, C.base, 0, -0.67, -0.062, 0.03, 0, 0, 0.9), // lower shin guard (layered)
+    plate(0.1, 0.18, 0.07, C.panel, 0, -0.53, 0.07, -0.1, 0, 0, 0.7),   // calf armour
     joint(0.04, 0.11, C.joint, 0, -0.75, 0.01),                         // ankle
-    plate(0.145, 0.07, 0.22, C.deep, 0, -0.765, -0.02),                    // foot
-    plate(0.12, 0.045, 0.1, C.base, 0, -0.78, -0.15, 0.12),             // toe
+    plate(0.14, 0.07, 0.22, C.base, 0, -0.765, -0.02),   // boot
+    plate(0.115, 0.045, 0.1, C.panel, 0, -0.78, -0.15, 0.12),           // toe cap
     plate(0.08, 0.05, 0.07, C.deep, 0, -0.775, 0.1),                    // heel spur
     ...(LOW ? [] : [
-      plate(0.15, 0.03, 0.12, C.base, 0, -0.725, -0.04, 0, 0, 0, 1, 2),                                                     // instep armour
-      plate(0.03, 0.12, 0.08, C.panel, 0.065, -0.44, 0.01), plate(0.03, 0.12, 0.08, C.panel, -0.065, -0.44, 0.01),         // knee side guards
-      box(0.07, 0.008, 0.012, C.deep, 0, -0.62, -0.086, 0.06), box(0.07, 0.008, 0.012, C.deep, 0, -0.52, -0.089, 0.06)]),  // shin guard seams
+      cyl(0.016, 0.22, C.chrome, 0, -0.57, 0.115, 0, 0, 6), plate(0.05, 0.1, 0.05, C.joint, 0, -0.46, 0.11),           // calf piston + housing
+      tube([0.04, -0.45, 0.06], [0.035, -0.7, 0.045], 0.02, C.muscle, 6), tube([-0.04, -0.45, 0.06], [-0.035, -0.7, 0.045], 0.02, C.muscle, 6), // calf bundles
+      plate(0.03, 0.14, 0.09, C.panel, 0.065, -0.44, 0.0), plate(0.03, 0.14, 0.09, C.panel, -0.065, -0.44, 0.0),     // knee side guards
+      plate(0.14, 0.03, 0.12, C.panel, 0, -0.722, -0.05, 0.1),                                                       // instep armour
+      box(0.08, 0.006, 0.012, C.deep, 0, -0.6, -0.093, 0.08), box(0.006, 0.12, 0.012, C.accent, 0, -0.67, -0.088, 0.03)]), // seams, brass line
   ];
   return {
-    core: [plate(0.31, 0.13, 0.21, C.deep, 0, 0.86, 0, 0, 0, 0, 1, 2), cyl(0.075, 0.18, C.joint, 0, 0.99, 0.01, 0, 0, 12), // pelvis, slim waist
-      plate(0.22, 0.05, 0.16, C.base, 0, 1.02, -0.005), plate(0.26, 0.05, 0.19, C.base, 0, 1.08, -0.005), plate(0.1, 0.08, 0.04, C.panel, 0, 0.88, -0.105), // ribbed abdomen, codpiece plate
-      joint(0.055, 0.3, C.joint, 0, 0.81, 0),
+    core: [plate(0.27, 0.12, 0.2, C.deep, 0, 0.86, 0, 0, 0, 0, 1, 2), cyl(0.07, 0.2, C.muscle, 0, 0.99, 0.01, 0, 0, 10), // pelvis, slim waist
+      plate(0.15, 0.045, 0.05, C.base, 0, 1.115, -0.1, 0.06), plate(0.14, 0.045, 0.05, C.base, 0, 1.065, -0.095, 0.04),     // segmented abdomen
+      plate(0.13, 0.045, 0.05, C.base, 0, 1.015, -0.09), plate(0.12, 0.045, 0.05, C.base, 0, 0.965, -0.088),
+      plate(0.13, 0.13, 0.05, C.base, 0, 0.87, -0.105, 0, 0, 0, 0.45),                                                   // V-shaped groin plate
+      joint(0.055, 0.28, C.joint, 0, 0.81, 0),
       ...(LOW ? [] : [
-        plate(0.08, 0.16, 0.18, C.base, 0.195, 0.83, 0, 0, 0, 0.16, 0.85, 2), plate(0.08, 0.16, 0.18, C.base, -0.195, 0.83, 0, 0, 0, -0.16, 0.85, 2), // hip plates
-        plate(0.03, 0.1, 0.12, acc, 0.235, 0.83, 0, 0, 0, 0.16), plate(0.03, 0.1, 0.12, acc, -0.235, 0.83, 0, 0, 0, -0.16),                         // grey hip stripes
-        cyl(0.012, 0.17, C.chrome, 0.095, 0.98, 0.07, 0, 0, 8), cyl(0.012, 0.17, C.chrome, -0.095, 0.98, 0.07, 0, 0, 8),                         // waist hydraulics
-        plate(0.11, 0.05, 0.06, C.panel, 0, 0.94, 0.095), plate(0.12, 0.05, 0.06, C.panel, 0, 1.0, 0.1)])],                                       // spine segments
-    chest: [plate(0.46, 0.3, 0.28, C.base, 0, 1.28, 0, 0, 0, 0, 0.62, 2), plate(0.36, 0.24, 0.08, C.base, 0, 1.29, 0.13),          // sculpted chest
-      plate(0.17, 0.13, 0.05, C.panel, 0.095, 1.31, -0.14, -0.18, 0, 0, 1, 2), plate(0.17, 0.13, 0.05, C.panel, -0.095, 1.31, -0.14, -0.18, 0, 0, 1, 2), // pectoral plates
-      plate(0.28, 0.05, 0.19, C.deep, 0, 1.42, 0.01), plate(0.14, 0.06, 0.05, C.panel, 0, 1.17, -0.115, 0.25), // collar, sternum plate
-      plate(0.06, 0.2, 0.18, C.panel, 0.225, 1.24, 0.02, 0, 0, 0.12, 0.8), plate(0.06, 0.2, 0.18, C.panel, -0.225, 1.24, 0.02, 0, 0, -0.12, 0.8), box(0.012, 0.16, 0.03, acc, 0.24, 1.25, -0.07, 0, 0, 0.12), box(0.012, 0.16, 0.03, acc, -0.24, 1.25, -0.07, 0, 0, -0.12), // flank panels + grey trim
-      cyl(0.045, 0.12, C.joint, 0, 1.47, 0, 0, 0, 10), cyl(0.012, 0.1, C.chrome, 0.04, 1.47, -0.02, 0, 0, 6), cyl(0.012, 0.1, C.chrome, -0.04, 1.47, -0.02, 0, 0, 6), // neck + cables
+        plate(0.07, 0.16, 0.17, C.base, 0.18, 0.84, 0, 0, 0, 0.16, 0.8), plate(0.07, 0.16, 0.17, C.base, -0.18, 0.84, 0, 0, 0, -0.16, 0.8), // hip plates
+        tube([0.085, 1.15, -0.03], [0.07, 0.92, -0.02], 0.022, C.muscle, 6), tube([-0.085, 1.15, -0.03], [-0.07, 0.92, -0.02], 0.022, C.muscle, 6), // oblique bundles
+        cyl(0.011, 0.2, C.chrome, 0.1, 1.0, 0.05, 0, 0, 6), cyl(0.011, 0.2, C.chrome, -0.1, 1.0, 0.05, 0, 0, 6),       // waist hydraulics
+        ...[0, 1, 2].map(i => plate(0.1, 0.035, 0.05, C.panel, 0, 0.93 + i * 0.05, 0.085)),                              // spine segments
+        box(0.05, 0.006, 0.012, C.accent, 0, 0.92, -0.131)])],                                                           // brass belt mark
+    chest: [plate(0.4, 0.28, 0.24, C.deep, 0, 1.29, 0.01, 0, 0, 0, 0.6),                                             // inner frame (shows between plates)
+      plate(0.18, 0.17, 0.07, C.base, 0.104, 1.335, -0.12, -0.12, 0.3, 0.1, 0.65, 2), plate(0.18, 0.17, 0.07, C.base, -0.104, 1.335, -0.12, -0.12, -0.3, -0.1, 0.65, 2), // pectoral plates
+      plate(0.34, 0.05, 0.2, C.base, 0, 1.43, 0.0), plate(0.3, 0.22, 0.07, C.base, 0, 1.3, 0.13, 0, 0, 0, 0.75),           // collar yoke, back plate
+      cyl(0.048, 0.04, C.metal, 0, 1.335, -0.17, Math.PI / 2, 0, 6),                                                       // hexagonal core housing
+      plate(0.08, 0.06, 0.05, C.base, 0, 1.2, -0.11, 0.2, 0, 0, 0.7),                                                      // sternum keel
+      cyl(0.04, 0.1, C.joint, 0, 1.48, 0, 0, 0, 8),                                                                         // neck
       ...(LOW ? [] : [
-        ...[0, 1, 2].map(i => box(0.1, 0.011, 0.02, C.deep, 0, 1.2 + i * 0.026, -0.132 + i * 0.004, -0.25)),          // sternum vents
-        box(0.045, 0.035, 0.01, acc, -0.1, 1.335, -0.167, -0.18, 0, 0.785),                                               // chest emblem
-        plate(0.19, 0.05, 0.05, C.base, 0.12, 1.4, -0.11, 0.1, 0, -0.12), plate(0.19, 0.05, 0.05, C.base, -0.12, 1.4, -0.11, 0.1, 0, 0.12), // collar armour
-        box(0.006, 0.16, 0.012, C.deep, 0.055, 1.3, -0.16, -0.18), box(0.006, 0.16, 0.012, C.deep, -0.055, 1.3, -0.16, -0.18)])], // panel seams
-    shoulderR: [plate(0.16, 0.13, 0.2, C.base, 0.31, 1.41, 0, 0, 0, -0.3, 1, 3), plate(0.13, 0.07, 0.18, C.deep, 0.3, 1.32, 0), joint(0.06, 0.08, C.joint, 0.27, 1.36, 0),
-      ...(LOW ? [] : [plate(0.035, 0.1, 0.17, C.panel, 0.385, 1.37, 0, 0, 0, -0.12), box(0.008, 0.08, 0.02, acc, 0.402, 1.37, -0.06, 0, 0, -0.12), box(0.006, 0.1, 0.012, C.deep, 0.31, 1.41, -0.113, 0, 0, -0.3)])],
-    shoulderL: [plate(0.16, 0.13, 0.2, C.base, -0.31, 1.41, 0, 0, 0, 0.3, 1, 3), plate(0.13, 0.07, 0.18, C.deep, -0.3, 1.32, 0), joint(0.06, 0.08, C.joint, -0.27, 1.36, 0),
-      ...(LOW ? [] : [plate(0.035, 0.1, 0.17, C.panel, -0.385, 1.37, 0, 0, 0, 0.12), box(0.008, 0.08, 0.02, acc, -0.402, 1.37, -0.06, 0, 0, 0.12), box(0.006, 0.1, 0.012, C.deep, -0.31, 1.41, -0.113, 0, 0, 0.3)])],
-    // tall, smooth head (narrows to the chin) with a centre ridge; the three stacked sensor lights are in glowHead
-    head: [plate(0.17, 0.25, 0.22, C.base, 0, 1.645, 0.01, 0, 0, 0, 0.74, 2),
-      plate(0.12, 0.15, 0.05, C.deep, 0, 1.6, -0.085, 0.1, 0, 0, 0.8),                        // face plate
-      plate(0.03, 0.15, 0.03, C.panel, 0, 1.7, -0.1),                                         // forehead ridge
-      plate(0.034, 0.04, 0.2, C.panel, 0, 1.765, 0.01),                                        // crown ridge
-      plate(0.09, 0.05, 0.1, C.deep, 0, 1.515, -0.02),                                        // jaw / neck collar
+        plate(0.13, 0.035, 0.15, C.panel, 0.15, 1.455, 0, 0, 0, -0.35), plate(0.13, 0.035, 0.15, C.panel, -0.15, 1.455, 0, 0, 0, 0.35), // trapezius plates
+        ...[0, 1, 2, 3].flatMap(i => [box(0.085, 0.013, 0.14, C.metal, 0.15, 1.235 - i * 0.03, -0.01, 0, 0, -0.28), box(0.085, 0.013, 0.14, C.metal, -0.15, 1.235 - i * 0.03, -0.01, 0, 0, 0.28)]), // exposed ribs
+        tube([0.13, 1.27, -0.07], [0.09, 1.14, -0.07], 0.018, C.muscle, 6), tube([-0.13, 1.27, -0.07], [-0.09, 1.14, -0.07], 0.018, C.muscle, 6),       // serratus bundles
+        ...[[0.022, -0.02], [-0.022, -0.02], [0.03, 0.02], [-0.03, 0.02]].map(([x, z]) => tube([x * 1.4, 1.44, z], [x, 1.53, z * 0.6], 0.008, C.chrome, 5)), // neck cables
+        box(0.12, 0.006, 0.012, C.accent, 0.1, 1.405, -0.148, -0.12, 0.2, 0.06), box(0.12, 0.006, 0.012, C.accent, -0.1, 1.405, -0.148, -0.12, -0.2, -0.06), // brass pec edges
+        box(0.006, 0.12, 0.012, C.deep, 0.06, 1.32, -0.157, -0.12, 0.2), box(0.006, 0.12, 0.012, C.deep, -0.06, 1.32, -0.157, -0.12, -0.2)])], // panel seams
+    shoulderR: pauldron(1),
+    shoulderL: pauldron(-1),
+    // angular helmet: crest, V brow over two slanted eye slits (in glowHead), cheek plates and a narrow vented chin
+    head: [plate(0.16, 0.19, 0.2, C.base, 0, 1.675, 0.01, 0, 0, 0, 0.85, 2),
+      plate(0.12, 0.1, 0.07, C.base, 0, 1.565, -0.06, -0.15, 0, 0, 0.55),                    // faceplate / chin, narrows down
+      plate(0.034, 0.05, 0.22, C.panel, 0, 1.775, 0.0),                                        // crest
+      plate(0.08, 0.04, 0.05, C.base, 0, 1.53, 0.0),                                           // jaw / neck collar
       ...(LOW ? [] : [
-        plate(0.03, 0.13, 0.15, C.panel, 0.08, 1.63, 0.02, 0, 0, -0.06), plate(0.03, 0.13, 0.15, C.panel, -0.08, 1.63, 0.02, 0, 0, 0.06), // side plates
-        cyl(0.03, 0.03, C.joint, 0.09, 1.63, 0.03, 0, Math.PI / 2, 12), cyl(0.03, 0.03, C.joint, -0.09, 1.63, 0.03, 0, Math.PI / 2, 12),   // ear sensors
-        plate(0.13, 0.12, 0.05, C.deep, 0, 1.62, 0.115, -0.1),                                                                            // rear plate
-        box(0.006, 0.12, 0.01, C.deep, 0.03, 1.6, -0.112, 0.1), box(0.006, 0.12, 0.01, C.deep, -0.03, 1.6, -0.112, 0.1)])],              // face seams
-    armR: [seg(shR, elR, 0.11, 0.12, C.base, 0.8), joint(0.05, 0.11, C.joint, elR[0], elR[1], elR[2]), seg(elR, haR, 0.105, 0.105, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haR[0], haR[1], haR[2]),
-      ...(LOW ? [] : [seg([elR[0] + 0.05, elR[1] + 0.01, elR[2] - 0.02], [haR[0] + 0.05, haR[1] + 0.02, haR[2] + 0.06], 0.025, 0.08, acc, 0.8), seg([shR[0] + 0.058, shR[1] - 0.04, shR[2]], [elR[0] + 0.058, elR[1] + 0.03, elR[2]], 0.025, 0.09, C.panel, 0.85)])],
-    armL: [seg(shL, elL, 0.11, 0.12, C.base, 0.8), joint(0.05, 0.11, C.joint, elL[0], elL[1], elL[2]), seg(elL, haL, 0.105, 0.105, C.panel, 0.75), plate(0.08, 0.085, 0.09, C.deep, haL[0], haL[1], haL[2]),
-      ...(LOW ? [] : [seg([elL[0] - 0.05, elL[1] + 0.01, elL[2] - 0.02], [haL[0] - 0.045, haL[1] + 0.02, haL[2] + 0.06], 0.025, 0.08, acc, 0.8), seg([shL[0] - 0.058, shL[1] - 0.04, shL[2]], [elL[0] - 0.058, elL[1] + 0.03, elL[2]], 0.025, 0.09, C.panel, 0.85)])],
-    // big foam-agent canister riding high on the back (top near head height), ribbed hose down to the right hip
-    tank: [cyl(0.15, 0.46, C.metal, 0, 1.36, 0.27, 0, 0, 18), cyl(0.157, 0.035, C.deep, 0, 1.58, 0.27, 0, 0, 18), cyl(0.157, 0.035, C.deep, 0, 1.14, 0.27, 0, 0, 18),
-      cyl(0.12, 0.04, C.deep, 0, 1.61, 0.27, 0, 0, 16), cyl(0.06, 0.035, C.chrome, 0, 1.645, 0.27, 0, 0, 12), cyl(0.11, 0.03, C.deep, 0, 1.115, 0.27, 0, 0, 14),
-      plate(0.14, 0.3, 0.08, C.joint, 0, 1.3, 0.12),
-      ...(LOW ? [] : [cyl(0.154, 0.018, C.deep, 0, 1.47, 0.27, 0, 0, 18), cyl(0.154, 0.018, C.deep, 0, 1.25, 0.27, 0, 0, 18),
-        ...hose([[0.09, 1.11, 0.3], [0.17, 1.02, 0.25], [0.21, 0.97, 0.12], [0.2, 0.95, 0.02]], 0.022, C.joint, C.panel)])],
+        plate(0.075, 0.026, 0.035, C.panel, 0.036, 1.67, -0.1, 0, 0, 0.28), plate(0.075, 0.026, 0.035, C.panel, -0.036, 1.67, -0.1, 0, 0, -0.28), // V brow
+        plate(0.035, 0.07, 0.03, C.panel, 0, 1.725, -0.098),                                                                                   // forehead ridge
+        plate(0.03, 0.1, 0.15, C.panel, 0.083, 1.62, -0.005, 0, 0, -0.12), plate(0.03, 0.1, 0.15, C.panel, -0.083, 1.62, -0.005, 0, 0, 0.12), // cheek plates
+        cyl(0.028, 0.03, C.joint, 0.088, 1.66, 0.04, 0, Math.PI / 2, 10), cyl(0.028, 0.03, C.joint, -0.088, 1.66, 0.04, 0, Math.PI / 2, 10),   // ear actuators
+        ...[-1, 0, 1].map(i => box(0.008, 0.04, 0.01, C.deep, i * 0.02, 1.56, -0.096, -0.15)),                                                // chin vents
+        plate(0.12, 0.12, 0.05, C.deep, 0, 1.64, 0.11, -0.1)])],                                                                             // rear plate
+    armR: arm(shR, elR, haR, 1),
+    armL: arm(shL, elL, haL, -1),
+    // compact foam-agent canister on the back, ribbed hose down to the right hip
+    tank: [cyl(0.125, 0.4, C.metal, 0, 1.33, 0.25, 0, 0, 14), cyl(0.132, 0.03, C.deep, 0, 1.52, 0.25, 0, 0, 14), cyl(0.132, 0.03, C.deep, 0, 1.14, 0.25, 0, 0, 14),
+      cyl(0.1, 0.035, C.deep, 0, 1.55, 0.25, 0, 0, 12), cyl(0.05, 0.03, C.chrome, 0, 1.58, 0.25, 0, 0, 10), cyl(0.09, 0.03, C.deep, 0, 1.115, 0.25, 0, 0, 12),
+      plate(0.14, 0.3, 0.06, C.joint, 0, 1.3, 0.14),
+      ...(LOW ? [] : [cyl(0.13, 0.016, C.deep, 0, 1.4, 0.25, 0, 0, 14), cyl(0.13, 0.016, C.deep, 0, 1.26, 0.25, 0, 0, 14),
+        ...hose([[0.08, 1.11, 0.28], [0.16, 1.02, 0.23], [0.2, 0.97, 0.12], [0.19, 0.95, 0.02]], 0.02, C.joint, C.panel)])],
     launcher: [cyl(0.018, 0.4, C.deep, 0.12, 1.05, -0.05, 0.9, 0.5, 6), plate(0.075, 0.12, 0.5, C.deep, 0.12, 1.25, -0.42), plate(0.085, 0.085, 0.24, C.panel, 0.12, 1.26, -0.66),
       plate(0.05, 0.05, 0.2, C.base, 0.12, 1.33, -0.48), cyl(0.026, 0.12, C.metal, 0.12, 1.26, -0.82, Math.PI / 2), cyl(0.045, 0.15, C.metal, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12),
       plate(0.04, 0.12, 0.06, C.deep, 0.12, 1.15, -0.22, 0.3)], // hose, body, shroud, top optic, muzzle, canister, grip
     leg: [...thigh, ...lower],
     legUpper: thigh,
     legLower: lower,
-    poseArm: [joint(0.06, 0.12, C.joint, 0, -0.02, 0), plate(0.1, 0.36, 0.11, C.base, 0, -0.22, 0, 0, 0, 0, 0.8), joint(0.05, 0.1, C.joint, 0, -0.43, 0), plate(0.1, 0.32, 0.1, C.panel, 0, -0.62, 0, 0, 0, 0, 0.8)], // straight arm from the shoulder joint
+    poseArm: [joint(0.06, 0.12, C.joint, 0, -0.02, 0), plate(0.085, 0.36, 0.09, C.deep, 0, -0.22, 0, 0, 0, 0, 0.85), plate(0.03, 0.3, 0.09, C.panel, 0.045, -0.2, 0), joint(0.05, 0.1, C.joint, 0, -0.43, 0), plate(0.11, 0.32, 0.11, C.base, 0, -0.62, 0, 0, 0, 0, 0.75)], // straight arm from the shoulder joint
     poseFist: [plate(0.12, 0.12, 0.12, C.deep, 0, -0.84, 0)],
-    glowHead: [box(0.026, 0.024, 0.012, glowC, 0, 1.672, -0.118), box(0.026, 0.024, 0.012, glowC, 0, 1.71, -0.118), box(0.026, 0.024, 0.012, glowC, 0, 1.748, -0.118), // three stacked sensor lights
-      box(0.008, 0.018, 0.13, glowC, 0.088, 1.69, 0.02), box(0.008, 0.018, 0.13, glowC, -0.088, 1.69, 0.02)],                                                          // head side lines
-    glowChest: [box(0.04, 0.04, 0.012, glowC, 0, 1.31, -0.168)],                                                                   // chest core light
-    // glowing team arm bands (concept art), shoulder lamps
-    glowShoulders: [band(shR, elR, 0.42, 0.068, 0.065, glowC), band(shL, elL, 0.42, 0.068, 0.065, glowC),
-      ...(LOW ? [] : [box(0.1, 0.014, 0.012, glowC, 0.31, 1.39, -0.115), box(0.1, 0.014, 0.012, glowC, -0.31, 1.39, -0.115), box(0.012, 0.14, 0.012, glowC, 0, 0.97, 0.13)])], // shoulder lamps, spine line
-    glowTank: [box(0.22, 0.03, 0.012, glowC, 0, 1.52, 0.42), box(0.22, 0.03, 0.012, glowC, 0, 1.2, 0.42),                                                  // back strips (team, seen from behind)
-      box(0.012, 0.26, 0.08, 0xffd21f, 0.152, 1.36, 0.27), box(0.012, 0.26, 0.08, 0xffd21f, -0.152, 1.36, 0.27)],                                           // yellow foam sight windows
+    glowHead: [box(0.048, 0.014, 0.012, glowC, 0.036, 1.648, -0.104, 0, 0, 0.22), box(0.048, 0.014, 0.012, glowC, -0.036, 1.648, -0.104, 0, 0, -0.22), // slanted eye slits
+      box(0.008, 0.014, 0.12, glowC, 0.083, 1.69, 0.02), box(0.008, 0.014, 0.12, glowC, -0.083, 1.69, 0.02)],                                         // helmet side lines
+    glowChest: [cyl(0.034, 0.012, glowC, 0, 1.335, -0.192, Math.PI / 2, 0, 6)],                                                    // hexagonal chest core
+    // glowing team arm bands, pauldron edge strips, spine line
+    glowShoulders: [band(shR, elR, 0.45, 0.056, 0.05, glowC), band(shL, elL, 0.45, 0.056, 0.05, glowC),
+      ...(LOW ? [] : [box(0.012, 0.012, 0.17, glowC, 0.43, 1.31, 0, 0, 0, -0.95), box(0.012, 0.012, 0.17, glowC, -0.43, 1.31, 0, 0, 0, 0.95), box(0.012, 0.14, 0.012, glowC, 0, 0.98, 0.115)])],
+    glowTank: [box(0.19, 0.03, 0.012, glowC, 0, 1.47, 0.38), box(0.19, 0.03, 0.012, glowC, 0, 1.2, 0.38),                                                  // back strips (team, seen from behind)
+      box(0.012, 0.22, 0.07, 0xffd21f, 0.127, 1.33, 0.25), box(0.012, 0.22, 0.07, 0xffd21f, -0.127, 1.33, 0.25)],                                          // yellow foam sight windows
     glowLauncher: [cyl(0.047, 0.05, 0xffd21f, 0.12, 1.16, -0.36, Math.PI / 2, 0, 12), box(0.01, 0.015, 0.3, glowC, 0.162, 1.27, -0.45)], // canister window + side strip
   };
 }
